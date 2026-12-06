@@ -33,14 +33,26 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Validate BACKEND_URL
+        run: |
+          if [ -z "$VITE_BACKEND_URL" ]; then
+            echo "::error::BACKEND_URL repository variable is not set!"
+            echo "::error::Streaming will be broken on GitHub Pages."
+            echo "::error::Go to: Settings → Secrets and variables → Actions → Variables → New repository variable"
+            echo "::error::Name: BACKEND_URL   Value: https://anilust-backend.onrender.com"
+            exit 1
+          fi
+          echo "✅ VITE_BACKEND_URL is set to: $VITE_BACKEND_URL"
+        env:
+          VITE_BACKEND_URL: ${{ vars.BACKEND_URL }}
+
       - name: Build
         run: npm run build
         env:
           # Deployed AniLust backend base URL, no trailing slash
           # (e.g. https://anilust-backend.onrender.com).
-          # Configure in: Settings → Secrets and variables → Actions →
-          # Variables → New repository variable → Name: BACKEND_URL
-          # Leave unset to build in direct mode (AniList features only).
+          # Set via: Settings → Secrets and variables → Actions →
+          # Variables → BACKEND_URL = https://anilust-backend.onrender.com
           VITE_BACKEND_URL: ${{ vars.BACKEND_URL }}
           # Optional: Gemini key for the AI insight feature. Public by nature
           # (ships in the client bundle) — configure as a repository secret.

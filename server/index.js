@@ -32,7 +32,16 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       imgSrc: ["'self'", "data:", "https:", "https://s4.anilist.co", "https://picsum.photos"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      connectSrc: ["'self'", "https://graphql.anilist.co"],
+      // Allow the backend itself + AniList + Aniraku CDN origins that hls.js
+      // fetches for .m3u8 playlists and .ts/.mp4 segments.
+      connectSrc: [
+        "'self'",
+        "https://graphql.anilist.co",
+        "https://api.aniraku.tech",
+        "https://*.aniraku.tech",
+      ],
+      // hls.js loads media segments via XHR/fetch — mediaSrc must permit them.
+      mediaSrc: ["'self'", "blob:", "https://*.aniraku.tech", "https://api.aniraku.tech"],
     },
   },
   crossOriginEmbedderPolicy: false,

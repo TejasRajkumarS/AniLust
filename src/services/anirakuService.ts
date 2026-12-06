@@ -1,5 +1,5 @@
 import { Anime, SearchResult, Episode, StreamData, EpisodeServer } from '../types';
-import { API_CONFIG, BACKEND_URL, ANILIST_GRAPHQL_URL, requireBackend } from '../config/api';
+import { API_CONFIG, BACKEND_URL, ANIRAKU_PROXY_BASE, ANILIST_GRAPHQL_URL, requireBackend } from '../config/api';
 
 interface AnirakuAnimeRecord {
   id: number;
@@ -161,6 +161,14 @@ async function fetchJson(url: string, options: RequestInit = {}): Promise<any> {
   return res.json();
 }
 
+function resolveAnirakuMediaUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  if (rawUrl.startsWith('/')) {
+    return new URL(rawUrl, ANIRAKU_PROXY_BASE).toString();
+  }
+  return rawUrl;
+}
+
 // "Failed to fetch" is the browser's generic TypeError for any network-level
 // failure (connection refused, DNS, CORS). Translate it into an actionable
 // message instead of surfacing the raw string on the error screen.
@@ -253,20 +261,28 @@ export const anirakuService = {
   getInfo: async (id: string | number): Promise<Anime> => {
     let backendError: unknown;
     try {
-      return await getCached(`aniraku-info-${id}`, async () => {
-        requireBackend('Anime details');
-        const [animeRes, episodesRes] = await Promise.allSettled([
-          fetchJson(`${API_CONFIG.aniraku}/anime/${id}`),
-          fetchJson(`${API_CONFIG.aniraku}/anime/${id}/episodes`),
-        ]);
+      requireBackend('Anime details');
+      const cacheKey = `aniraku-info-${id}`;
+      const cached = cache.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+        return cached.data;
+      }
 
-        if (animeRes.status === 'rejected') {
-          throw new Error(describeFailure(animeRes.reason));
-        }
+      const [animeRes, episodesRes] = await Promise.allSettled([
+        fetchJson(`${API_CONFIG.aniraku}/anime/${id}`),
+        fetchJson(`${API_CONFIG.aniraku}/anime/${id}/episodes`),
+      ]);
 
-        const episodes = episodesRes.status === 'fulfilled' ? (episodesRes.value.episodes || []) : [];
-        return mapAnirakuToAnime(animeRes.value, episodes);
-      });
+      if (animeRes.status === 'rejected') {
+        throw new Error(describeFailure(animeRes.reason));
+      }
+
+      const episodes = episodesRes.status === 'fulfilled' ? (episodesRes.value.episodes || []) : [];
+      const result = mapAnirakuToAnime(animeRes.value, episodes);
+      if (episodesRes.status === 'fulfilled' && episodes.length > 0) {
+        cache.set(cacheKey, { data: result, timestamp: Date.now() });
+      }
+      return result;
     } catch (err) {
       backendError = err;
     }
@@ -463,25 +479,47 @@ export const anirakuService = {
   // POST /api/v1/stream (via backend proxy)
   getStream: async (animeId: number, episode: number, lang: 'sub' | 'dub' = 'sub', provider?: string): Promise<StreamData> => {
     requireBackend('Episode playback');
-    const res = await fetch(`${API_CONFIG.aniraku}/stream`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ animeId, episode, lang, provider: provider || '', refresh: false }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${API_CONFIG.aniraku}/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ animeId, episode, lang, provider: provider || '', refresh: false }),
+      });
+    } catch (err) {
+      throw new Error(describeFailure(err));
+    }
 
     if (!res.ok) throw new Error(`Stream resolution failed: ${res.status}`);
     const data: AnirakuStreamResult = await res.json();
+    const headers = data.headers || {};
+    const hasCustomHeaders = Object.keys(headers).length > 0;
+
+    // Aniraku returns root-relative paths like `/api/v1/proxy?k=...` (relative to
+    // https://api.aniraku.tech). Resolve them against ANIRAKU_PROXY_BASE so the
+    // browser does not request them from the static host (which 404s).
+    const toPlayableUrl = (rawUrl: string): string => {
+      const resolved = resolveAnirakuMediaUrl(rawUrl);
+      if (!resolved) return '';
+      if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) {
+        return resolved;
+      }
+      if (hasCustomHeaders) {
+        return anirakuService.buildProxyUrl(resolved, headers);
+      }
+      return resolved;
+    };
 
     return {
-      headers: data.headers || {},
+      headers,
       sources: (data.sources || []).map(s => ({
-        url: s.url,
-        isM3U8: s.type === 'hls',
+        url: toPlayableUrl(s.url),
+        isM3U8: s.type === 'hls' || /\.m3u8(\?|$)/i.test(s.url),
         quality: s.quality || 'auto',
       })),
-      download: data.downloads?.[0]?.url || '',
+      download: resolveAnirakuMediaUrl(data.downloads?.[0]?.url || ''),
       subtitles: (data.sources?.[0]?.subtitles || []).map(sub => ({
-        url: sub.url,
+        url: resolveAnirakuMediaUrl(sub.url),
         lang: sub.lang || 'en',
         kind: 'captions',
       })),
@@ -499,7 +537,7 @@ export const anirakuService = {
     
     return data.map(s => ({
       name: `${s.name} (${s.lang.toUpperCase()})`,
-      url: s.sources[0]?.url || '',
+      url: resolveAnirakuMediaUrl(s.sources[0]?.url || ''),
     }));
   },
 

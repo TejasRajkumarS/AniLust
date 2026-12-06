@@ -12,7 +12,8 @@ const Watch: React.FC = () => {
   const navigate = useNavigate();
   const animeIdParam = searchParams.get('animeId');
 
-  const animeId = animeIdParam ? parseInt(animeIdParam, 10) : 0;
+  const idFromEpisode = episodeId?.match(/^(\d+)-ep-\d+$/)?.[1];
+  const animeId = animeIdParam ? parseInt(animeIdParam, 10) : (idFromEpisode ? parseInt(idFromEpisode, 10) : 0);
   const episodeMatch = episodeId?.match(/-ep-(\d+)$/);
   const parsedEpisode = episodeMatch ? parseInt(episodeMatch[1], 10) : parseInt(episodeId || '1', 10);
   const episodeNumber = Number.isFinite(parsedEpisode) ? parsedEpisode : 1;
@@ -37,7 +38,11 @@ const Watch: React.FC = () => {
 
   // Resolve the actual video stream for the current episode via Aniraku
   const loadStream = useCallback(async () => {
-    if (!animeId) return;
+    if (!animeId) {
+      setError('Invalid episode URL: missing anime ID.');
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       setError('');
@@ -74,21 +79,55 @@ const Watch: React.FC = () => {
     const video = videoRef.current;
     if (!video || !stream) return;
 
-    hlsRef.current?.destroy();
-    hlsRef.current = null;
+    let sourceIndex = 0;
+    let networkRetries = 0;
+    let mediaRetries = 0;
 
-    const source = stream.sources[0];
-    if (source.isM3U8 && Hls.isSupported()) {
-      const hls = new Hls({ enableWorker: true });
-      hls.loadSource(source.url);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (data.fatal) console.error('[Watch] HLS fatal error:', data.type, data.details);
-      });
-      hlsRef.current = hls;
-    } else {
-      video.src = source.url;
-    }
+    const attachSource = (idx: number) => {
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+
+      const source = stream.sources[idx];
+      if (!source || !source.url) {
+        setError('Playback failed: no playable video stream available.');
+        return;
+      }
+
+      if (source.isM3U8 && Hls.isSupported()) {
+        const hls = new Hls({ enableWorker: true });
+        hls.loadSource(source.url);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.ERROR, (_evt, data) => {
+          if (!data.fatal) return;
+          console.error('[Watch] HLS fatal error:', data.type, data.details, data);
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 1) {
+            networkRetries++;
+            hls.startLoad();
+            return;
+          }
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 1) {
+            mediaRetries++;
+            hls.recoverMediaError();
+            return;
+          }
+          if (sourceIndex + 1 < stream.sources.length) {
+            sourceIndex++;
+            networkRetries = 0;
+            mediaRetries = 0;
+            attachSource(sourceIndex);
+            return;
+          }
+          hls.destroy();
+          hlsRef.current = null;
+          setError(`Stream playback failed (${data.details}). Try retrying or switching Sub/Dub.`);
+        });
+        hlsRef.current = hls;
+      } else {
+        video.src = source.url;
+      }
+    };
+
+    attachSource(0);
 
     return () => {
       hlsRef.current?.destroy();
@@ -123,12 +162,16 @@ const Watch: React.FC = () => {
   const currentEp = anime?.episodes?.find(e => e.id === episodeId);
 
   // Caption files 403 without the Referer header the stream provider sets, and
-  // browsers cannot attach it to a cross-origin <track> request. Route them
-  // through a proxy that forwards the stream's headers upstream — ours when a
-  // backend is configured, otherwise Aniraku's own public proxy (which answers
-  // cross-origin GETs with access-control-allow-origin: *).
+  // browsers cannot attach it to a cross-origin <track> request. Route external
+  // caption URLs through a proxy that forwards the stream's headers upstream —
+  // ours when a backend is configured, otherwise Aniraku's own public proxy.
+  // URLs already pointing to Aniraku's proxy already answer with CORS *.
   const subtitleUrl = (raw: string): string => {
-    const params = new URLSearchParams({ url: raw });
+    const resolved = raw.startsWith('/') ? new URL(raw, ANIRAKU_PROXY_BASE).toString() : raw;
+    if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) {
+      return resolved;
+    }
+    const params = new URLSearchParams({ url: resolved });
     if (stream?.headers && Object.keys(stream.headers).length > 0) {
       params.set('headers', JSON.stringify(stream.headers));
     }
@@ -136,7 +179,7 @@ const Watch: React.FC = () => {
       if (API_CONFIG.aniraku) return `${API_CONFIG.aniraku}/proxy?${params.toString()}`;
       return `${ANIRAKU_PROXY_BASE}/api/v1/proxy?${params.toString()}`;
     } catch {
-      return raw;
+      return resolved;
     }
   };
 
@@ -171,6 +214,7 @@ const Watch: React.FC = () => {
           className="w-full h-full object-contain bg-black"
           controls
           playsInline
+          crossOrigin="anonymous"
           controlsList="nodownload"
         >
           {stream?.subtitles?.map((sub, i) => (
