@@ -5,6 +5,7 @@ import { anirakuService } from '../services/anirakuService';
 import { Anime, EpisodeServer, StreamData } from '../types';
 import { API_CONFIG, ANIRAKU_PROXY_BASE } from '../config/api';
 import { readJSON, writeJSON } from '../utils/storage';
+import { convertSubtitleToWebVTT, pickDefaultSubtitleIndex } from '../utils/subtitles';
 
 const EPISODES_PER_PAGE = 50;
 
@@ -12,6 +13,12 @@ interface QualityOption {
   index: number;
   height: number;
   label: string;
+}
+
+interface HlsSubOption {
+  index: number;
+  label: string;
+  lang: string;
 }
 
 const Watch: React.FC = () => {
@@ -32,6 +39,11 @@ const Watch: React.FC = () => {
   const [activeProvider, setActiveProvider] = useState<string>('');
   const [qualities, setQualities] = useState<QualityOption[]>([]);
   const [selectedQuality, setSelectedQuality] = useState<number>(-1);
+  const [convertedSubs, setConvertedSubs] = useState<Record<number, string>>({});
+  const [activeSubIndex, setActiveSubIndex] = useState<number>(-1);
+  const [subLoading, setSubLoading] = useState(false);
+  const [hlsSubTracks, setHlsSubTracks] = useState<HlsSubOption[]>([]);
+  const [activeHlsSub, setActiveHlsSub] = useState<number>(-1);
   const [lang, setLang] = useState<'sub' | 'dub'>('sub');
   const [loading, setLoading] = useState(true);
   const [slowLoading, setSlowLoading] = useState(false);
@@ -44,6 +56,8 @@ const Watch: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const subBlobUrlsRef = useRef<Record<number, string>>({});
+  const subAbortRef = useRef<AbortController | null>(null);
 
   // Show cold-start hint if stream resolution takes > 3s (e.g. sleeping Render instance).
   useEffect(() => {
@@ -183,6 +197,24 @@ const Watch: React.FC = () => {
           setQualities(levels);
           setSelectedQuality(-1);
         });
+        const handleHlsSubTracks = () => {
+          const rawTracks = hls.subtitleTracks || [];
+          if (rawTracks.length === 0) {
+            setHlsSubTracks([]);
+            return;
+          }
+          const mapped: HlsSubOption[] = rawTracks.map((t, index) => ({
+            index,
+            label: t.name || t.lang || `Track ${index + 1}`,
+            lang: t.lang || 'en',
+          }));
+          setHlsSubTracks(mapped);
+          const best = pickDefaultSubtitleIndex(mapped);
+          setActiveHlsSub(best);
+          hls.subtitleTrack = best;
+          hls.subtitleDisplay = best >= 0;
+        };
+        hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, handleHlsSubTracks);
         hls.on(Hls.Events.ERROR, (_evt, data) => {
           if (!data.fatal) return;
           console.error('[Watch] HLS fatal error:', data.type, data.details, data);
@@ -216,10 +248,129 @@ const Watch: React.FC = () => {
     attachSource(0);
 
     return () => {
+      setHlsSubTracks([]);
+      setActiveHlsSub(-1);
       hlsRef.current?.destroy();
       hlsRef.current = null;
     };
   }, [stream]);
+
+  // Caption files 403 without the Referer header the stream provider sets, and
+  // browsers cannot attach it to a cross-origin <track> request. Route external
+  // caption URLs through a proxy that forwards the stream's headers upstream —
+  // ours when a backend is configured, otherwise Aniraku's own public proxy.
+  // URLs already pointing to Aniraku's proxy already answer with CORS *.
+  const subtitleUrl = useCallback((raw: string): string => {
+    const resolved = raw.startsWith('/') ? new URL(raw, ANIRAKU_PROXY_BASE).toString() : raw;
+    if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) {
+      return resolved;
+    }
+    const params = new URLSearchParams({ url: resolved });
+    if (stream?.headers && Object.keys(stream.headers).length > 0) {
+      params.set('headers', JSON.stringify(stream.headers));
+    }
+    try {
+      if (API_CONFIG.aniraku) return `${API_CONFIG.aniraku}/proxy?${params.toString()}`;
+      return `${ANIRAKU_PROXY_BASE}/api/v1/proxy?${params.toString()}`;
+    } catch {
+      return resolved;
+    }
+  }, [stream?.headers]);
+
+  const loadConvertedSubtitle = useCallback(async (idx: number) => {
+    const subs = stream?.subtitles || [];
+    const target = subs[idx];
+    if (!target?.url || subBlobUrlsRef.current[idx]) return;
+
+    subAbortRef.current?.abort();
+    const controller = new AbortController();
+    subAbortRef.current = controller;
+
+    try {
+      setSubLoading(true);
+      const res = await fetch(subtitleUrl(target.url), { signal: controller.signal });
+      if (!res.ok) throw new Error(`Subtitle fetch failed: ${res.status}`);
+      const rawText = await res.text();
+      const vtt = convertSubtitleToWebVTT(rawText);
+      if (!vtt || controller.signal.aborted) return;
+
+      const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt;charset=utf-8' }));
+      subBlobUrlsRef.current[idx] = blobUrl;
+      setConvertedSubs(prev => ({ ...prev, [idx]: blobUrl }));
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        console.warn('[Watch] Subtitle conversion failed:', err);
+      }
+    } finally {
+      if (!controller.signal.aborted) setSubLoading(false);
+    }
+  }, [stream?.subtitles, subtitleUrl]);
+
+  // Reset & convert the default subtitle track whenever a new stream resolves
+  useEffect(() => {
+    const revokeBlobs = () => {
+      Object.keys(subBlobUrlsRef.current).forEach(key => {
+        URL.revokeObjectURL(subBlobUrlsRef.current[Number(key)]);
+      });
+      subBlobUrlsRef.current = {};
+    };
+
+    subAbortRef.current?.abort();
+    revokeBlobs();
+    setConvertedSubs({});
+
+    const subs = stream?.subtitles || [];
+    const defaultIdx = pickDefaultSubtitleIndex(subs);
+    setActiveSubIndex(defaultIdx);
+
+    if (defaultIdx >= 0) {
+      loadConvertedSubtitle(defaultIdx);
+    }
+
+    return () => {
+      subAbortRef.current?.abort();
+      revokeBlobs();
+    };
+  }, [stream, loadConvertedSubtitle]);
+
+  // Explicitly activate the selected converted <track> on the <video> element
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || hlsSubTracks.length > 0) return;
+
+    const syncModes = () => {
+      const trackEls = video.querySelectorAll('track[data-sub-index]');
+      trackEls.forEach(el => {
+        const trackEl = el as HTMLTrackElement;
+        const idx = Number(trackEl.getAttribute('data-sub-index'));
+        if (trackEl.track) {
+          trackEl.track.mode = idx === activeSubIndex ? 'showing' : 'disabled';
+        }
+      });
+    };
+
+    syncModes();
+    const timer = window.setTimeout(syncModes, 120);
+    const textTracks = video.textTracks;
+    textTracks?.addEventListener?.('addtrack', syncModes);
+    return () => {
+      window.clearTimeout(timer);
+      textTracks?.removeEventListener?.('addtrack', syncModes);
+    };
+  }, [convertedSubs, activeSubIndex, hlsSubTracks.length]);
+
+  const handleSubtitleSelect = (idx: number) => {
+    if (hlsSubTracks.length > 0 && hlsRef.current) {
+      setActiveHlsSub(idx);
+      hlsRef.current.subtitleTrack = idx;
+      hlsRef.current.subtitleDisplay = idx >= 0;
+      return;
+    }
+    setActiveSubIndex(idx);
+    if (idx >= 0) {
+      loadConvertedSubtitle(idx);
+    }
+  };
 
   const handleQualityChange = (levelIndex: number) => {
     setSelectedQuality(levelIndex);
@@ -330,28 +481,6 @@ const Watch: React.FC = () => {
 
   const titleText = typeof anime?.title === 'string' ? anime.title : anime?.title?.english || anime?.title?.romaji || 'Anime';
 
-  // Caption files 403 without the Referer header the stream provider sets, and
-  // browsers cannot attach it to a cross-origin <track> request. Route external
-  // caption URLs through a proxy that forwards the stream's headers upstream —
-  // ours when a backend is configured, otherwise Aniraku's own public proxy.
-  // URLs already pointing to Aniraku's proxy already answer with CORS *.
-  const subtitleUrl = (raw: string): string => {
-    const resolved = raw.startsWith('/') ? new URL(raw, ANIRAKU_PROXY_BASE).toString() : raw;
-    if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) {
-      return resolved;
-    }
-    const params = new URLSearchParams({ url: resolved });
-    if (stream?.headers && Object.keys(stream.headers).length > 0) {
-      params.set('headers', JSON.stringify(stream.headers));
-    }
-    try {
-      if (API_CONFIG.aniraku) return `${API_CONFIG.aniraku}/proxy?${params.toString()}`;
-      return `${ANIRAKU_PROXY_BASE}/api/v1/proxy?${params.toString()}`;
-    } catch {
-      return resolved;
-    }
-  };
-
   return (
     <div className={`px-3 sm:px-6 lg:px-8 pt-2 pb-28 md:pb-14 mx-auto space-y-5 sm:space-y-6 transition-all ${theaterWide ? 'max-w-full' : 'max-w-6xl'}`}>
       {/* Top Cinema Header */}
@@ -415,16 +544,24 @@ const Watch: React.FC = () => {
           crossOrigin="anonymous"
           controlsList="nodownload"
         >
-          {stream?.subtitles?.map((sub, i) => (
-            <track
-              key={`${sub.url}-${i}`}
-              kind="captions"
-              src={subtitleUrl(sub.url)}
-              label={sub.lang || `Track ${i + 1}`}
-              srcLang={sub.lang || 'en'}
-              default={i === 0}
-            />
-          ))}
+          {hlsSubTracks.length === 0 &&
+            Object.keys(convertedSubs).map(idxStr => {
+              const idx = Number(idxStr);
+              const blobUrl = convertedSubs[idx];
+              const sub = stream?.subtitles?.[idx];
+              if (!sub || !blobUrl) return null;
+              return (
+                <track
+                  key={`${sub.url}-${idx}`}
+                  data-sub-index={idx}
+                  kind="captions"
+                  src={blobUrl}
+                  label={sub.label || sub.lang || `Track ${idx + 1}`}
+                  srcLang={sub.lang || 'en'}
+                  default={idx === activeSubIndex}
+                />
+              );
+            })}
         </video>
 
         {loading && (
@@ -505,6 +642,33 @@ const Watch: React.FC = () => {
                       {q.label}
                     </option>
                   ))}
+                </select>
+              </div>
+            )}
+
+            {(hlsSubTracks.length > 0 || (stream?.subtitles?.length || 0) > 0) && (
+              <div className="flex items-center gap-1.5 bg-white/5 rounded-xl border border-white/10 px-2.5 py-1.5 max-w-[220px]">
+                <span className={`material-symbols-outlined !text-sm text-primary ${subLoading ? 'animate-pulse' : ''}`}>
+                  closed_caption
+                </span>
+                <select
+                  aria-label="Captions"
+                  value={hlsSubTracks.length > 0 ? activeHlsSub : activeSubIndex}
+                  onChange={(e) => handleSubtitleSelect(Number(e.target.value))}
+                  className="bg-transparent text-white text-[11px] font-black tracking-wide outline-none cursor-pointer truncate max-w-[165px]"
+                >
+                  <option value={-1} className="bg-card-dark text-white">Captions Off</option>
+                  {hlsSubTracks.length > 0
+                    ? hlsSubTracks.map(t => (
+                        <option key={t.index} value={t.index} className="bg-card-dark text-white">
+                          {t.label}
+                        </option>
+                      ))
+                    : stream?.subtitles?.map((sub, i) => (
+                        <option key={`${sub.url}-${i}`} value={i} className="bg-card-dark text-white">
+                          {sub.label || sub.lang || `Track ${i + 1}`}
+                        </option>
+                      ))}
                 </select>
               </div>
             )}

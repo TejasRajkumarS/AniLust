@@ -48,6 +48,7 @@ export interface StreamData {
   subtitles?: Array<{
     url: string;
     lang: string;
+    label?: string;
     kind: string;
   }>;
 }

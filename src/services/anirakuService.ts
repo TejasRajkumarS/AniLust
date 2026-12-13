@@ -1,5 +1,6 @@
 import { Anime, SearchResult, Episode, StreamData, EpisodeServer } from '../types';
 import { API_CONFIG, BACKEND_URL, ANIRAKU_PROXY_BASE, ANILIST_GRAPHQL_URL, requireBackend } from '../config/api';
+import { normalizeSubtitleLang } from '../utils/subtitles';
 
 interface AnirakuAnimeRecord {
   id: number;
@@ -171,6 +172,35 @@ function resolveAnirakuMediaUrl(rawUrl: string): string {
     return new URL(rawUrl, ANIRAKU_PROXY_BASE).toString();
   }
   return rawUrl;
+}
+
+function mapStreamSources(rawSources: AnirakuStreamSource[] | undefined, headers: Record<string, string>) {
+  const hasCustomHeaders = Object.keys(headers).length > 0;
+  const toPlayableUrl = (rawUrl: string): string => {
+    const resolved = resolveAnirakuMediaUrl(rawUrl);
+    if (!resolved) return '';
+    if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) {
+      return resolved;
+    }
+    return hasCustomHeaders ? anirakuService.buildProxyUrl(resolved, headers) : resolved;
+  };
+
+  return (rawSources || []).map(s => ({
+    url: toPlayableUrl(s.url),
+    isM3U8: s.type === 'hls' || /\.m3u8(\?|$)/i.test(s.url),
+    quality: s.quality || 'auto',
+  }));
+}
+
+function mapStreamSubtitles(rawSubs: AnirakuStreamSource['subtitles']) {
+  return (rawSubs || [])
+    .filter(sub => sub?.url && !/thumbnail/i.test(sub.label || sub.lang || ''))
+    .map(sub => ({
+      url: resolveAnirakuMediaUrl(sub.url),
+      lang: normalizeSubtitleLang(sub.lang, sub.label),
+      label: (sub.label || sub.lang || 'Subtitles').trim(),
+      kind: 'captions',
+    }));
 }
 
 // "Failed to fetch" is the browser's generic TypeError for any network-level
@@ -518,36 +548,12 @@ export const anirakuService = {
     if (!res.ok) throw new Error(`Stream resolution failed: ${res.status}`);
     const data: AnirakuStreamResult = await res.json();
     const headers = data.headers || {};
-    const hasCustomHeaders = Object.keys(headers).length > 0;
-
-    // Aniraku returns root-relative paths like `/api/v1/proxy?k=...` (relative to
-    // https://api.aniraku.tech). Resolve them against ANIRAKU_PROXY_BASE so the
-    // browser does not request them from the static host (which 404s).
-    const toPlayableUrl = (rawUrl: string): string => {
-      const resolved = resolveAnirakuMediaUrl(rawUrl);
-      if (!resolved) return '';
-      if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) {
-        return resolved;
-      }
-      if (hasCustomHeaders) {
-        return anirakuService.buildProxyUrl(resolved, headers);
-      }
-      return resolved;
-    };
 
     return {
       headers,
-      sources: (data.sources || []).map(s => ({
-        url: toPlayableUrl(s.url),
-        isM3U8: s.type === 'hls' || /\.m3u8(\?|$)/i.test(s.url),
-        quality: s.quality || 'auto',
-      })),
+      sources: mapStreamSources(data.sources, headers),
       download: resolveAnirakuMediaUrl(data.downloads?.[0]?.url || ''),
-      subtitles: (data.sources?.[0]?.subtitles || []).map(sub => ({
-        url: resolveAnirakuMediaUrl(sub.url),
-        lang: sub.lang || 'en',
-        kind: 'captions',
-      })),
+      subtitles: mapStreamSubtitles(data.sources?.[0]?.subtitles),
     };
   },
 
@@ -562,23 +568,8 @@ export const anirakuService = {
 
     return data.map(s => {
       const headers = s.headers || {};
-      const hasCustomHeaders = Object.keys(headers).length > 0;
-      const toPlayable = (rawUrl: string) => {
-        const resolved = resolveAnirakuMediaUrl(rawUrl);
-        if (!resolved) return '';
-        if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) return resolved;
-        return hasCustomHeaders ? anirakuService.buildProxyUrl(resolved, headers) : resolved;
-      };
-      const sources = (s.sources || []).map(src => ({
-        url: toPlayable(src.url),
-        isM3U8: src.type === 'hls' || /\.m3u8(\?|$)/i.test(src.url),
-        quality: src.quality || 'auto',
-      }));
-      const subtitles = (s.sources?.[0]?.subtitles || []).map(sub => ({
-        url: resolveAnirakuMediaUrl(sub.url),
-        lang: sub.lang || 'en',
-        kind: 'captions',
-      }));
+      const sources = mapStreamSources(s.sources, headers);
+      const subtitles = mapStreamSubtitles(s.sources?.[0]?.subtitles);
 
       return {
         name: s.name,
