@@ -25,15 +25,15 @@ const Favorites: React.FC<FavoritesProps> = ({ showToast }) => {
   };
 
   return (
-    <div className="p-8 md:p-12">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-12 gap-6">
-        <div className="flex items-center gap-4">
-          <div className="size-14 bg-yellow-500/10 rounded-[1.5rem] flex items-center justify-center border border-yellow-500/20">
-            <span className="material-symbols-outlined !text-3xl text-yellow-500" style={{ fontVariationSettings: "'FILL' 1" }}>favorite</span>
+    <div className="px-4 py-6 sm:p-8 md:p-12 pb-28 md:pb-20">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 sm:mb-12 gap-4 sm:gap-6">
+        <div className="flex items-center gap-3.5 sm:gap-4">
+          <div className="size-12 sm:size-14 bg-yellow-500/10 rounded-2xl sm:rounded-[1.5rem] flex items-center justify-center border border-yellow-500/20 shrink-0">
+            <span className="material-symbols-outlined !text-2xl sm:!text-3xl text-yellow-500" style={{ fontVariationSettings: "'FILL' 1" }}>favorite</span>
           </div>
           <div>
-            <h1 className="text-4xl font-black text-white tracking-tight">Favorite Realm</h1>
-            <p className="text-slate-500 font-medium">Your absolute top tier anime selection.</p>
+            <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight">Favorite Realm</h1>
+            <p className="text-xs sm:text-base text-slate-500 font-medium">Your absolute top tier anime selection.</p>
           </div>
         </div>
         
@@ -65,7 +65,7 @@ const Favorites: React.FC<FavoritesProps> = ({ showToast }) => {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-x-8 gap-y-12 animate-fade-in">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-6 md:gap-8 animate-fade-in">
             {list.map(anime => (
               <AnimeCard key={anime.id} anime={anime} />
             ))}

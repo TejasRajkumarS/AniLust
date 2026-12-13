@@ -1,10 +1,18 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import Hls from 'hls.js';
 import { anirakuService } from '../services/anirakuService';
-import { Anime, StreamData } from '../types';
+import { Anime, EpisodeServer, StreamData } from '../types';
 import { API_CONFIG, ANIRAKU_PROXY_BASE } from '../config/api';
 import { readJSON, writeJSON } from '../utils/storage';
+
+const EPISODES_PER_PAGE = 50;
+
+interface QualityOption {
+  index: number;
+  height: number;
+  label: string;
+}
 
 const Watch: React.FC = () => {
   const { episodeId } = useParams<{ episodeId: string }>();
@@ -20,24 +28,69 @@ const Watch: React.FC = () => {
 
   const [anime, setAnime] = useState<Anime | null>(null);
   const [stream, setStream] = useState<StreamData | null>(null);
+  const [servers, setServers] = useState<EpisodeServer[]>([]);
+  const [activeProvider, setActiveProvider] = useState<string>('');
+  const [qualities, setQualities] = useState<QualityOption[]>([]);
+  const [selectedQuality, setSelectedQuality] = useState<number>(-1);
   const [lang, setLang] = useState<'sub' | 'dub'>('sub');
   const [loading, setLoading] = useState(true);
+  const [slowLoading, setSlowLoading] = useState(false);
   const [error, setError] = useState('');
   const [showSidebar, setShowSidebar] = useState(false);
+  const [theaterWide, setTheaterWide] = useState(false);
+  const [watchHistory, setWatchHistory] = useState<string[]>([]);
+  const [epRangeIndex, setEpRangeIndex] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const playerContainerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
 
-  // Load anime info + episode list (non-fatal: the player only needs the stream)
+  // Show cold-start hint if stream resolution takes > 3s (e.g. sleeping Render instance).
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowLoading(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+
+  // Load anime info + episode list + existing watch history
   useEffect(() => {
     if (!animeId) return;
+    const history = readJSON<Record<string, string[]>>('anime_history', {});
+    setWatchHistory(history[animeId] || []);
     anirakuService.getInfo(animeId.toString())
-      .then(setAnime)
+      .then((info) => {
+        setAnime(info);
+      })
       .catch(err => console.error('[Watch] Info failed:', err));
   }, [animeId]);
 
-  // Resolve the actual video stream for the current episode via Aniraku
-  const loadStream = useCallback(async () => {
+  // Keep inline episode range synced with the currently playing episode
+  useEffect(() => {
+    if (!anime?.episodes?.length) return;
+    const idx = anime.episodes.findIndex(e => e.number === episodeNumber || e.id === episodeId);
+    if (idx >= 0) setEpRangeIndex(Math.floor(idx / EPISODES_PER_PAGE));
+  }, [anime?.episodes, episodeNumber, episodeId]);
+
+  const recordHistory = useCallback(() => {
+    if (!animeId || !episodeId) return;
+    const history = readJSON<Record<string, string[]>>('anime_history', {});
+    const watched = history[animeId] || [];
+    const updatedWatched = watched.includes(episodeId) ? watched : [...watched, episodeId];
+    history[animeId] = updatedWatched;
+    writeJSON('anime_history', history);
+    setWatchHistory(updatedWatched);
+
+    const animeIdKey = String(animeId);
+    const historyOrder = readJSON<string[]>('anime_history_order', []).filter(id => id !== animeIdKey);
+    historyOrder.unshift(animeIdKey);
+    writeJSON('anime_history_order', historyOrder);
+  }, [animeId, episodeId]);
+
+  // Resolve the actual video stream + available servers for the current episode
+  const loadStream = useCallback(async (providerOverride?: string) => {
     if (!animeId) {
       setError('Invalid episode URL: missing anime ID.');
       setLoading(false);
@@ -46,21 +99,42 @@ const Watch: React.FC = () => {
     try {
       setLoading(true);
       setError('');
-      const data = await anirakuService.getStream(animeId, episodeNumber, lang);
+      setQualities([]);
+      setSelectedQuality(-1);
+
+      const providerToUse = providerOverride ?? activeProvider;
+      const [streamRes, serversRes] = await Promise.allSettled([
+        anirakuService.getStream(animeId, episodeNumber, lang, providerToUse || undefined),
+        anirakuService.getServers(animeId, episodeNumber, lang),
+      ]);
+
+      if (serversRes.status === 'fulfilled') {
+        setServers(serversRes.value);
+      }
+
+      if (streamRes.status === 'rejected') {
+        // If primary getStream failed, try falling back to the first available server's pre-resolved sources
+        if (serversRes.status === 'fulfilled') {
+          const fallback = serversRes.value.find(s => s.sources && s.sources.length > 0);
+          if (fallback && fallback.sources) {
+            setStream({
+              headers: fallback.headers || {},
+              sources: fallback.sources,
+              download: '',
+              subtitles: fallback.subtitles,
+            });
+            setActiveProvider(fallback.provider || '');
+            recordHistory();
+            return;
+          }
+        }
+        throw streamRes.reason;
+      }
+
+      const data = streamRes.value;
       if (!data.sources.length) throw new Error('No playable sources returned');
       setStream(data);
-
-      // Save to watch history
-      const history = readJSON<Record<string, string[]>>('anime_history', {});
-      const watched = history[animeId] || [];
-      if (!watched.includes(episodeId as string)) {
-        history[animeId] = [...watched, episodeId as string];
-        writeJSON('anime_history', history);
-      }
-      const animeIdKey = String(animeId);
-      const historyOrder = readJSON<string[]>('anime_history_order', []).filter(id => id !== animeIdKey);
-      historyOrder.unshift(animeIdKey);
-      writeJSON('anime_history_order', historyOrder);
+      recordHistory();
     } catch (err) {
       console.error('[Watch] Stream failed:', err);
       setStream(null);
@@ -68,11 +142,12 @@ const Watch: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [animeId, episodeNumber, lang, episodeId]);
+  }, [animeId, episodeNumber, lang, activeProvider, recordHistory]);
 
   useEffect(() => {
-    loadStream();
-  }, [loadStream]);
+    setActiveProvider('');
+    loadStream('');
+  }, [animeId, episodeNumber, lang]);
 
   // Attach HLS to the video element when a new stream resolves
   useEffect(() => {
@@ -97,6 +172,17 @@ const Watch: React.FC = () => {
         const hls = new Hls({ enableWorker: true });
         hls.loadSource(source.url);
         hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+          const levels: QualityOption[] = (data.levels || [])
+            .map((lvl, index) => ({
+              index,
+              height: lvl.height || 0,
+              label: lvl.height ? `${lvl.height}p` : `Level ${index + 1}`,
+            }))
+            .sort((a, b) => b.height - a.height);
+          setQualities(levels);
+          setSelectedQuality(-1);
+        });
         hls.on(Hls.Events.ERROR, (_evt, data) => {
           if (!data.fatal) return;
           console.error('[Watch] HLS fatal error:', data.type, data.details, data);
@@ -119,7 +205,7 @@ const Watch: React.FC = () => {
           }
           hls.destroy();
           hlsRef.current = null;
-          setError(`Stream playback failed (${data.details}). Try retrying or switching Sub/Dub.`);
+          setError(`Stream playback failed (${data.details}). Try retrying, switching servers, or toggling Sub/Dub.`);
         });
         hlsRef.current = hls;
       } else {
@@ -135,31 +221,114 @@ const Watch: React.FC = () => {
     };
   }, [stream]);
 
-  if (loading) return (
-    <div className="bg-black h-screen flex flex-col items-center justify-center p-8">
-      <div className="animate-spin rounded-full h-20 w-20 border-[6px] border-white/5 border-t-primary shadow-[0_0_60px_rgba(168,85,247,0.3)]"></div>
-      <p className="mt-8 text-[10px] font-black uppercase tracking-[0.4em] text-slate-500 animate-pulse">Resolving Stream...</p>
-    </div>
-  );
+  const handleQualityChange = (levelIndex: number) => {
+    setSelectedQuality(levelIndex);
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = levelIndex;
+    }
+  };
 
-  if (error) return (
-    <div className="bg-black h-screen flex flex-col items-center justify-center p-8 text-center">
-      <div className="size-24 bg-red-500/10 rounded-full flex items-center justify-center mb-8 border border-red-500/20">
-        <span className="material-symbols-outlined text-red-500 text-5xl">sensors_off</span>
-      </div>
-      <h2 className="text-3xl font-black text-white mb-4 uppercase tracking-tighter">Playback Unavailable</h2>
-      <p className="text-slate-500 max-w-sm mx-auto mb-12 text-sm leading-relaxed font-bold uppercase tracking-widest">
-        {error}
-      </p>
-      <div className="flex gap-4">
-        <button onClick={loadStream} className="bg-primary text-white font-black px-10 py-5 rounded-[2rem] shadow-xl hover:bg-primary/90 transition-all uppercase tracking-[0.2em] text-[10px]">Retry</button>
-        <button onClick={() => navigate(-1)} className="bg-white/5 text-slate-400 font-black px-10 py-5 rounded-[2rem] border border-white/10 uppercase tracking-[0.2em] text-[10px]">Back</button>
-      </div>
-    </div>
-  );
+  const handleServerSwitch = (server: EpisodeServer) => {
+    const providerKey = server.provider || server.name;
+    setActiveProvider(providerKey);
+    if (server.sources && server.sources.length > 0) {
+      setError('');
+      setQualities([]);
+      setSelectedQuality(-1);
+      setStream({
+        headers: server.headers || {},
+        sources: server.sources,
+        download: '',
+        subtitles: server.subtitles,
+      });
+      recordHistory();
+    } else if (server.provider) {
+      loadStream(server.provider);
+    }
+  };
 
-  const titleText = typeof anime?.title === 'string' ? anime.title : anime?.title?.english || anime?.title?.romaji || 'Episode';
-  const currentEp = anime?.episodes?.find(e => e.id === episodeId);
+  const episodes = anime?.episodes || [];
+  const currentIndex = useMemo(
+    () => episodes.findIndex(e => e.id === episodeId || e.number === episodeNumber),
+    [episodes, episodeId, episodeNumber]
+  );
+  const prevEpisode = currentIndex > 0 ? episodes[currentIndex - 1] : null;
+  const nextEpisode = currentIndex >= 0 && currentIndex < episodes.length - 1 ? episodes[currentIndex + 1] : null;
+  const currentEp = currentIndex >= 0 ? episodes[currentIndex] : episodes.find(e => e.id === episodeId);
+
+  const goToEpisode = useCallback((ep: { id: string }) => {
+    setShowSidebar(false);
+    navigate(`/watch/${encodeURIComponent(ep.id)}?animeId=${animeId}`);
+  }, [animeId, navigate]);
+
+  // Keyboard shortcuts for desktop playback control
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const video = videoRef.current;
+      if (!video) return;
+
+      switch (e.key.toLowerCase()) {
+        case ' ':
+        case 'k':
+          e.preventDefault();
+          if (video.paused) video.play().catch(() => {});
+          else video.pause();
+          break;
+        case 'arrowleft':
+        case 'j':
+          e.preventDefault();
+          video.currentTime = Math.max(0, video.currentTime - 10);
+          break;
+        case 'arrowright':
+        case 'l':
+          e.preventDefault();
+          video.currentTime = Math.min(video.duration || video.currentTime + 10, video.currentTime + 10);
+          break;
+        case 'm':
+          video.muted = !video.muted;
+          break;
+        case 'f':
+          if (!document.fullscreenElement) {
+            (playerContainerRef.current || video).requestFullscreen?.().catch(() => {});
+          } else {
+            document.exitFullscreen?.().catch(() => {});
+          }
+          break;
+        case 'n':
+          if (e.shiftKey && nextEpisode) goToEpisode(nextEpisode);
+          break;
+        case 'p':
+          if (e.shiftKey && prevEpisode) goToEpisode(prevEpisode);
+          break;
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [nextEpisode, prevEpisode, goToEpisode]);
+
+  const episodeRanges = useMemo(() => {
+    if (episodes.length <= EPISODES_PER_PAGE) return [];
+    const ranges: Array<{ label: string; start: number; end: number }> = [];
+    for (let i = 0; i < episodes.length; i += EPISODES_PER_PAGE) {
+      const slice = episodes.slice(i, i + EPISODES_PER_PAGE);
+      ranges.push({
+        label: `${slice[0].number}–${slice[slice.length - 1].number}`,
+        start: i,
+        end: i + EPISODES_PER_PAGE,
+      });
+    }
+    return ranges;
+  }, [episodes]);
+
+  const visibleEpisodes = useMemo(() => {
+    if (episodeRanges.length === 0) return episodes;
+    const range = episodeRanges[epRangeIndex] || episodeRanges[0];
+    return episodes.slice(range.start, range.end);
+  }, [episodes, episodeRanges, epRangeIndex]);
+
+  const titleText = typeof anime?.title === 'string' ? anime.title : anime?.title?.english || anime?.title?.romaji || 'Anime';
 
   // Caption files 403 without the Referer header the stream provider sets, and
   // browsers cannot attach it to a cross-origin <track> request. Route external
@@ -184,31 +353,60 @@ const Watch: React.FC = () => {
   };
 
   return (
-    <div className="relative w-full h-screen bg-black flex flex-col group overflow-hidden select-none">
-      <div className="absolute top-0 left-0 right-0 p-10 flex justify-between items-start bg-gradient-to-b from-black via-black/60 to-transparent z-[100] transition-all duration-700">
-        <div className="flex items-center gap-6">
-          <button onClick={() => navigate(-1)} className="p-4 bg-white/5 hover:bg-primary/20 backdrop-blur-3xl rounded-2xl border border-white/10 transition-all"><span className="material-symbols-outlined text-white">arrow_back</span></button>
-          <div className="flex flex-col">
-            <h1 className="text-xl font-black text-white tracking-tighter line-clamp-1">{titleText} <span className="text-primary/60 ml-2">EP {currentEp?.number || episodeNumber}</span></h1>
+    <div className={`px-3 sm:px-6 lg:px-8 pt-2 pb-28 md:pb-14 mx-auto space-y-5 sm:space-y-6 transition-all ${theaterWide ? 'max-w-full' : 'max-w-6xl'}`}>
+      {/* Top Cinema Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <button
+            onClick={() => (animeId ? navigate(`/info/${animeId}`) : navigate(-1))}
+            aria-label="Back to anime details"
+            className="p-2.5 sm:p-3 bg-white/5 hover:bg-primary/20 rounded-xl sm:rounded-2xl border border-white/10 transition-all shrink-0"
+          >
+            <span className="material-symbols-outlined text-white !text-xl">arrow_back</span>
+          </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              {animeId ? (
+                <Link to={`/info/${animeId}`} className="text-xs sm:text-sm font-black text-slate-400 hover:text-primary transition-colors truncate">
+                  {titleText}
+                </Link>
+              ) : (
+                <span className="text-xs sm:text-sm font-black text-slate-400 truncate">{titleText}</span>
+              )}
+              <span className="px-2 py-0.5 rounded-md bg-primary/20 text-primary text-[10px] font-black uppercase tracking-wider shrink-0">
+                EP {currentEp?.number || episodeNumber}
+              </span>
+            </div>
+            <h1 className="text-sm sm:text-lg font-black text-white tracking-tight truncate">
+              {currentEp?.title || `Episode ${episodeNumber}`}
+            </h1>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex bg-white/5 backdrop-blur-3xl rounded-2xl border border-white/10 overflow-hidden">
-            {(['sub', 'dub'] as const).map(l => (
-              <button
-                key={l}
-                onClick={() => setLang(l)}
-                className={`px-6 py-4 text-[10px] font-black uppercase tracking-[0.2em] transition-all ${lang === l ? 'bg-primary text-white' : 'text-slate-400 hover:text-white'}`}
-              >
-                {l}
-              </button>
-            ))}
-          </div>
-          <button onClick={() => setShowSidebar(true)} className="p-4 bg-white/5 hover:bg-white/10 backdrop-blur-3xl rounded-2xl border border-white/10 transition-all"><span className="material-symbols-outlined text-white">grid_view</span></button>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setTheaterWide(w => !w)}
+            title={theaterWide ? 'Standard width' : 'Theater wide'}
+            className="hidden lg:flex items-center gap-1.5 px-3.5 py-2.5 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 text-slate-300 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all"
+          >
+            <span className="material-symbols-outlined !text-lg">{theaterWide ? 'close_fullscreen' : 'aspect_ratio'}</span>
+            {theaterWide ? 'Standard' : 'Theater'}
+          </button>
+          <button
+            onClick={() => setShowSidebar(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 text-white text-[10px] font-black uppercase tracking-widest transition-all"
+          >
+            <span className="material-symbols-outlined !text-lg">grid_view</span>
+            <span className="hidden sm:inline">Episodes</span>
+          </button>
         </div>
       </div>
 
-      <main className="flex-1 relative bg-black flex items-center justify-center">
+      {/* Video Player Stage — constrained height so native controls never clip below fold */}
+      <div
+        ref={playerContainerRef}
+        className="relative w-full aspect-video max-h-[75vh] bg-black rounded-2xl md:rounded-3xl overflow-hidden border border-white/10 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.9)] flex items-center justify-center"
+      >
         <video
           ref={videoRef}
           className="w-full h-full object-contain bg-black"
@@ -228,24 +426,235 @@ const Watch: React.FC = () => {
             />
           ))}
         </video>
-      </main>
 
-      <div className={`fixed right-0 top-0 h-full w-[380px] z-[200] bg-background-dark/98 backdrop-blur-3xl border-l border-white/10 transition-transform duration-700 p-10 flex flex-col shadow-[-40px_0_100px_rgba(0,0,0,0.8)] ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}>
-        <div className="flex items-center justify-between mb-12">
-          <h3 className="text-2xl font-black text-white tracking-tighter uppercase">Episodes</h3>
-          <button onClick={() => setShowSidebar(false)} className="size-10 flex items-center justify-center bg-white/5 rounded-xl border border-white/10 text-slate-500 hover:text-white transition-all"><span className="material-symbols-outlined">close</span></button>
-        </div>
-        <div className="flex-1 overflow-y-auto hide-scrollbar space-y-3">
-          {anime?.episodes?.map(ep => (
+        {loading && (
+          <div className="absolute inset-0 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+            <div className="animate-spin rounded-full h-12 w-12 sm:h-16 sm:w-16 border-4 border-white/10 border-t-primary shadow-[0_0_50px_rgba(168,85,247,0.35)]"></div>
+            <p className="mt-5 text-[10px] sm:text-xs font-black uppercase tracking-[0.3em] text-slate-300 animate-pulse">
+              Resolving Stream...
+            </p>
+            {slowLoading && (
+              <p className="mt-2 text-[11px] text-slate-400 max-w-xs font-medium">
+                Waking up the streaming server — cold starts can take 20–30 seconds.
+              </p>
+            )}
+          </div>
+        )}
+
+        {!loading && error && (
+          <div className="absolute inset-0 bg-black/95 flex flex-col items-center justify-center p-6 text-center z-20">
+            <div className="size-16 sm:size-20 bg-red-500/10 rounded-full flex items-center justify-center mb-4 sm:mb-6 border border-red-500/20">
+              <span className="material-symbols-outlined text-red-500 text-3xl sm:text-4xl">sensors_off</span>
+            </div>
+            <h2 className="text-lg sm:text-2xl font-black text-white mb-2 uppercase tracking-tight">Playback Unavailable</h2>
+            <p className="text-slate-400 max-w-md mx-auto mb-6 text-xs sm:text-sm leading-relaxed">
+              {error}
+            </p>
+            <div className="flex flex-wrap justify-center gap-3">
+              <button
+                onClick={() => loadStream()}
+                className="bg-primary text-white font-black px-6 sm:px-8 py-3 sm:py-3.5 rounded-2xl shadow-xl hover:bg-primary/90 transition-all uppercase tracking-[0.2em] text-[10px]"
+              >
+                Retry
+              </button>
+              <button
+                onClick={() => setLang(l => (l === 'sub' ? 'dub' : 'sub'))}
+                className="bg-white/5 hover:bg-white/10 text-white font-black px-6 sm:px-8 py-3 sm:py-3.5 rounded-2xl border border-white/10 uppercase tracking-[0.2em] text-[10px]"
+              >
+                Try {lang === 'sub' ? 'DUB' : 'SUB'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Player Control Strip */}
+      <div className="bg-card-dark/80 border border-white/10 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Sub/Dub + Quality */}
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <div className="flex bg-white/5 rounded-xl border border-white/10 overflow-hidden">
+              {(['sub', 'dub'] as const).map(l => (
+                <button
+                  key={l}
+                  onClick={() => {
+                    setActiveProvider('');
+                    setLang(l);
+                  }}
+                  className={`px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] transition-all ${
+                    lang === l ? 'bg-primary text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+
+            {qualities.length > 0 && (
+              <div className="flex items-center gap-1.5 bg-white/5 rounded-xl border border-white/10 px-2.5 py-1.5">
+                <span className="material-symbols-outlined !text-sm text-primary">hd</span>
+                <select
+                  aria-label="Stream quality"
+                  value={selectedQuality}
+                  onChange={(e) => handleQualityChange(Number(e.target.value))}
+                  className="bg-transparent text-white text-[11px] font-black uppercase tracking-wider outline-none cursor-pointer"
+                >
+                  <option value={-1} className="bg-card-dark text-white">Auto</option>
+                  {qualities.map(q => (
+                    <option key={q.index} value={q.index} className="bg-card-dark text-white">
+                      {q.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {stream?.download && (
+              <a
+                href={stream.download}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all"
+              >
+                <span className="material-symbols-outlined !text-sm">download</span>
+                Download
+              </a>
+            )}
+          </div>
+
+          {/* Prev / Next Episode */}
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
             <button
-              key={ep.id} onClick={() => { navigate(`/watch/${encodeURIComponent(ep.id)}?animeId=${animeId}`); setShowSidebar(false); }}
-              className={`w-full flex items-center gap-5 p-5 rounded-2xl transition-all border ${ep.id === episodeId ? 'bg-primary border-primary text-white shadow-xl' : 'bg-white/5 border-white/5 text-slate-400 hover:bg-white/10 hover:border-white/20'}`}
+              onClick={() => prevEpisode && goToEpisode(prevEpisode)}
+              disabled={!prevEpisode}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none border border-white/10 text-white text-[10px] font-black uppercase tracking-widest transition-all"
             >
-              <div className={`size-8 rounded-lg flex items-center justify-center font-black ${ep.id === episodeId ? 'bg-white/20' : 'bg-white/10'}`}>{ep.number}</div>
-              <p className="font-black text-xs text-left line-clamp-1 flex-1 uppercase tracking-tight">{ep.title || `Episode ${ep.number}`}</p>
+              <span className="material-symbols-outlined !text-base">skip_previous</span>
+              Prev
             </button>
-          ))}
-          {!anime?.episodes?.length && (
+            <button
+              onClick={() => nextEpisode && goToEpisode(nextEpisode)}
+              disabled={!nextEpisode}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary/20 hover:bg-primary border border-primary/40 disabled:opacity-35 disabled:pointer-events-none text-white text-[10px] font-black uppercase tracking-widest transition-all"
+            >
+              Next
+              <span className="material-symbols-outlined !text-base">skip_next</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Server Switcher */}
+        {servers.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/5">
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 mr-1 flex items-center gap-1">
+              <span className="material-symbols-outlined !text-sm text-primary">dns</span>
+              Servers:
+            </span>
+            {servers.map(srv => {
+              const key = srv.provider || srv.name;
+              const isSelected = activeProvider ? activeProvider === key : servers[0] === srv;
+              return (
+                <button
+                  key={key}
+                  onClick={() => handleServerSwitch(srv)}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all ${
+                    isSelected
+                      ? 'bg-primary/20 border-primary text-primary'
+                      : 'bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  {srv.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Desktop Keyboard Shortcuts */}
+        <div className="hidden md:flex flex-wrap items-center gap-4 pt-2 border-t border-white/5 text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+          <span><kbd className="px-1.5 py-0.5 bg-white/5 rounded border border-white/10 text-slate-300">Space</kbd> Play/Pause</span>
+          <span><kbd className="px-1.5 py-0.5 bg-white/5 rounded border border-white/10 text-slate-300">← / →</kbd> ±10s</span>
+          <span><kbd className="px-1.5 py-0.5 bg-white/5 rounded border border-white/10 text-slate-300">F</kbd> Fullscreen</span>
+          <span><kbd className="px-1.5 py-0.5 bg-white/5 rounded border border-white/10 text-slate-300">M</kbd> Mute</span>
+          <span><kbd className="px-1.5 py-0.5 bg-white/5 rounded border border-white/10 text-slate-300">Shift+N/P</kbd> Next/Prev EP</span>
+        </div>
+      </div>
+
+      {/* Inline Episode Selector */}
+      {episodes.length > 0 && (
+        <section className="bg-card-dark/50 border border-white/5 rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base sm:text-lg font-black text-white uppercase tracking-tight">
+              Episodes <span className="text-slate-500 text-xs ml-1">({episodes.length})</span>
+            </h2>
+            {episodeRanges.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar max-w-full">
+                {episodeRanges.map((range, idx) => (
+                  <button
+                    key={range.label}
+                    onClick={() => setEpRangeIndex(idx)}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider whitespace-nowrap border transition-all ${
+                      epRangeIndex === idx
+                        ? 'bg-primary border-primary text-white'
+                        : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {range.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2 sm:gap-2.5">
+            {visibleEpisodes.map(ep => {
+              const isCurrent = ep.id === episodeId || ep.number === episodeNumber;
+              const isWatched = watchHistory.includes(ep.id);
+              return (
+                <button
+                  key={ep.id}
+                  onClick={() => goToEpisode(ep)}
+                  title={ep.title || `Episode ${ep.number}`}
+                  className={`px-3 py-2.5 rounded-xl font-black text-xs transition-all border flex items-center justify-center gap-1.5 ${
+                    isCurrent
+                      ? 'bg-primary border-primary text-white shadow-lg shadow-primary/30'
+                      : isWatched
+                      ? 'bg-primary/10 border-primary/20 text-primary hover:bg-primary/20'
+                      : 'bg-white/5 border-white/5 text-slate-300 hover:bg-white/10 hover:border-white/20'
+                  }`}
+                >
+                  <span>EP {ep.number}</span>
+                  {isWatched && !isCurrent && (
+                    <span className="material-symbols-outlined !text-xs">check</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Slide-over Episode Drawer */}
+      <div className={`fixed right-0 top-0 h-full w-full sm:w-[380px] z-[200] bg-background-dark/98 backdrop-blur-3xl border-l border-white/10 transition-transform duration-500 p-6 sm:p-8 flex flex-col shadow-[-40px_0_100px_rgba(0,0,0,0.8)] ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}>
+        <div className="flex items-center justify-between mb-6">
+          <h3 className="text-xl font-black text-white tracking-tighter uppercase">Episodes</h3>
+          <button onClick={() => setShowSidebar(false)} aria-label="Close episodes" className="size-10 flex items-center justify-center bg-white/5 rounded-xl border border-white/10 text-slate-400 hover:text-white transition-all"><span className="material-symbols-outlined">close</span></button>
+        </div>
+        <div className="flex-1 overflow-y-auto hide-scrollbar space-y-2.5">
+          {visibleEpisodes.map(ep => {
+            const isCurrent = ep.id === episodeId || ep.number === episodeNumber;
+            return (
+              <button
+                key={ep.id}
+                onClick={() => goToEpisode(ep)}
+                className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all border ${isCurrent ? 'bg-primary border-primary text-white shadow-xl' : 'bg-white/5 border-white/5 text-slate-400 hover:bg-white/10 hover:border-white/20'}`}
+              >
+                <div className={`size-8 rounded-lg flex items-center justify-center font-black shrink-0 ${isCurrent ? 'bg-white/20' : 'bg-white/10'}`}>{ep.number}</div>
+                <p className="font-black text-xs text-left line-clamp-1 flex-1 uppercase tracking-tight">{ep.title || `Episode ${ep.number}`}</p>
+              </button>
+            );
+          })}
+          {!episodes.length && (
             <p className="text-slate-600 text-[10px] font-black uppercase tracking-widest text-center py-8">Episode list unavailable</p>
           )}
         </div>

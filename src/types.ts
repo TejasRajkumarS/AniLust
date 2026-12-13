@@ -54,7 +54,11 @@ export interface StreamData {
 
 export interface EpisodeServer {
   name: string;
+  provider?: string;
   url: string;
+  sources?: StreamSource[];
+  subtitles?: StreamData['subtitles'];
+  headers?: Record<string, string>;
 }
 
 export interface User {

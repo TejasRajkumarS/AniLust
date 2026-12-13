@@ -30,9 +30,10 @@ const Sidebar: React.FC = () => {
             <Link
               key={item.path}
               to={item.path}
-              className={`flex items-center gap-3 px-3 py-4 lg:py-3 rounded-2xl transition-all group ${
+              title={item.name}
+              className={`flex items-center justify-center lg:justify-start gap-3 px-3 py-3.5 lg:py-3 rounded-2xl transition-all group ${
                 isActive(item.path)
-                  ? 'bg-primary text-white shadow-xl shadow-primary/20 scale-105'
+                  ? 'bg-primary text-white shadow-xl shadow-primary/20 lg:scale-105'
                   : 'text-slate-500 hover:bg-white/5 hover:text-white'
               }`}
             >
@@ -55,7 +56,7 @@ const Sidebar: React.FC = () => {
       </aside>
 
       {/* Mobile Bottom Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[100] glass-effect border-t border-white/10 px-6 pb-[var(--safe-area-inset-bottom)] pt-3 flex items-center justify-between">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[100] glass-effect border-t border-white/10 px-3 sm:px-6 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2.5 flex items-center justify-around">
         {navItems.map((item) => (
           <Link
             key={item.path}

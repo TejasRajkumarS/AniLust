@@ -72,6 +72,18 @@ interface AnirakuStreamResult {
   outro?: { start: number; end: number };
 }
 
+function normalizeTrailer(
+  trailer?: { id?: string | null; site?: string | null; thumbnail?: string | null } | null
+): Anime['trailer'] {
+  const id = trailer?.id?.trim();
+  if (!id) return undefined;
+  return {
+    id,
+    site: (trailer?.site || 'youtube').trim().toLowerCase(),
+    thumbnail: trailer?.thumbnail?.trim() || '',
+  };
+}
+
 function mapAnirakuToAnime(data: AnirakuAnimeRecord, episodes: AnirakuEpisode[] = []): Anime {
   const mappedEpisodes: Episode[] = episodes.map(ep => ({
     id: `${data.id}-ep-${ep.number}`,
@@ -100,11 +112,7 @@ function mapAnirakuToAnime(data: AnirakuAnimeRecord, episodes: AnirakuEpisode[] 
     type: data.format || 'TV',
     episodes: mappedEpisodes,
     totalEpisodes: mappedEpisodes.length,
-    trailer: data.trailer ? {
-      id: data.trailer.id,
-      site: data.trailer.site,
-      thumbnail: data.trailer.thumbnail,
-    } : undefined,
+    trailer: normalizeTrailer(data.trailer),
   };
 }
 
@@ -125,11 +133,7 @@ function mapAnirakuSearchToAnime(data: AnirakuAnimeRecord): Anime {
     genres: data.genres || [],
     rating: data.averageScore || 0,
     type: data.format || 'TV',
-    trailer: data.trailer ? {
-      id: data.trailer.id,
-      site: data.trailer.site,
-      thumbnail: data.trailer.thumbnail,
-    } : undefined,
+    trailer: normalizeTrailer(data.trailer),
   };
 }
 
@@ -223,12 +227,29 @@ function mapAnilistMediaToAnime(media: any): Anime {
     type: media.format || 'TV',
     episodes: [],
     totalEpisodes: 0,
-    trailer: media.trailer ? {
-      id: media.trailer.id,
-      site: media.trailer.site,
-      thumbnail: media.trailer.thumbnail,
-    } : undefined,
+    trailer: normalizeTrailer(media.trailer),
   };
+}
+
+const ANILIST_TRAILER_QUERY = `
+  query ($id: Int) {
+    Media(id: $id, type: ANIME) {
+      trailer { id site thumbnail }
+    }
+  }
+`;
+
+async function fetchAnilistTrailer(id: string | number): Promise<Anime['trailer']> {
+  const mediaId = parseInt(String(id), 10);
+  if (!Number.isFinite(mediaId)) return undefined;
+  const res = await fetch(ANILIST_GRAPHQL_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ query: ANILIST_TRAILER_QUERY, variables: { id: mediaId } }),
+  });
+  if (!res.ok) return undefined;
+  const json = await res.json();
+  return normalizeTrailer(json?.data?.Media?.trailer);
 }
 
 async function fetchAnilistInfoFallback(id: string | number): Promise<Anime> {
@@ -268,9 +289,10 @@ export const anirakuService = {
         return cached.data;
       }
 
-      const [animeRes, episodesRes] = await Promise.allSettled([
+      const [animeRes, episodesRes, trailerRes] = await Promise.allSettled([
         fetchJson(`${API_CONFIG.aniraku}/anime/${id}`),
         fetchJson(`${API_CONFIG.aniraku}/anime/${id}/episodes`),
+        fetchAnilistTrailer(id),
       ]);
 
       if (animeRes.status === 'rejected') {
@@ -279,6 +301,9 @@ export const anirakuService = {
 
       const episodes = episodesRes.status === 'fulfilled' ? (episodesRes.value.episodes || []) : [];
       const result = mapAnirakuToAnime(animeRes.value, episodes);
+      if (!result.trailer && trailerRes.status === 'fulfilled' && trailerRes.value) {
+        result.trailer = trailerRes.value;
+      }
       if (episodesRes.status === 'fulfilled' && episodes.length > 0) {
         cache.set(cacheKey, { data: result, timestamp: Date.now() });
       }
@@ -534,11 +559,36 @@ export const anirakuService = {
     url.searchParams.set('episode', String(episode));
     url.searchParams.set('lang', lang);
     const data: AnirakuServer[] = await fetchJson(url.toString());
-    
-    return data.map(s => ({
-      name: `${s.name} (${s.lang.toUpperCase()})`,
-      url: resolveAnirakuMediaUrl(s.sources[0]?.url || ''),
-    }));
+
+    return data.map(s => {
+      const headers = s.headers || {};
+      const hasCustomHeaders = Object.keys(headers).length > 0;
+      const toPlayable = (rawUrl: string) => {
+        const resolved = resolveAnirakuMediaUrl(rawUrl);
+        if (!resolved) return '';
+        if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) return resolved;
+        return hasCustomHeaders ? anirakuService.buildProxyUrl(resolved, headers) : resolved;
+      };
+      const sources = (s.sources || []).map(src => ({
+        url: toPlayable(src.url),
+        isM3U8: src.type === 'hls' || /\.m3u8(\?|$)/i.test(src.url),
+        quality: src.quality || 'auto',
+      }));
+      const subtitles = (s.sources?.[0]?.subtitles || []).map(sub => ({
+        url: resolveAnirakuMediaUrl(sub.url),
+        lang: sub.lang || 'en',
+        kind: 'captions',
+      }));
+
+      return {
+        name: s.name,
+        provider: s.provider,
+        url: sources[0]?.url || '',
+        sources,
+        subtitles,
+        headers,
+      };
+    });
   },
 
   // GET /api/v1/proxy — build proxy URL for media files. Pass the stream's

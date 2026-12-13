@@ -5,8 +5,8 @@ import { Anime } from '../types';
 import AnimeCard from '../components/AnimeCard';
 
 const SkeletonCard: React.FC = () => (
-  <div className="flex-none w-48 animate-pulse">
-    <div className="aspect-[3/4] rounded-xl bg-slate-800/50 mb-3 shadow-lg border border-white/5"></div>
+  <div className="w-full animate-pulse">
+    <div className="aspect-[3/4.2] rounded-[1.5rem] sm:rounded-[1.8rem] bg-slate-800/50 mb-3 shadow-lg border border-white/5"></div>
     <div className="h-4 bg-slate-800/50 rounded-md w-3/4 mb-2"></div>
     <div className="h-3 bg-slate-800/30 rounded-md w-1/2"></div>
   </div>
@@ -57,18 +57,18 @@ const Trending: React.FC = () => {
   };
 
   return (
-    <div className="p-8 md:p-12 pb-32">
-      <div className="flex items-center gap-4 mb-12">
-        <div className="size-14 bg-primary rounded-[1.5rem] flex items-center justify-center text-white shadow-2xl shadow-primary/40">
-          <span className="material-symbols-outlined !text-3xl">trending_up</span>
+    <div className="px-4 py-6 sm:p-8 md:p-12 pb-28 md:pb-24">
+      <div className="flex items-center gap-3.5 sm:gap-4 mb-8 sm:mb-12">
+        <div className="size-12 sm:size-14 bg-primary rounded-2xl sm:rounded-[1.5rem] flex items-center justify-center text-white shadow-2xl shadow-primary/40 shrink-0">
+          <span className="material-symbols-outlined !text-2xl sm:!text-3xl">trending_up</span>
         </div>
-        <div>
-          <h1 className="text-4xl font-black text-white tracking-tight">Trending multiverse</h1>
-          <p className="text-slate-500 font-medium">Currently the most watched and talked about titles.</p>
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight">Trending multiverse</h1>
+          <p className="text-xs sm:text-base text-slate-500 font-medium">Currently the most watched and talked about titles.</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-x-8 gap-y-12">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-6 md:gap-8">
         {/* Initial Loading Skeletons */}
         {loading && list.length === 0 && Array.from({ length: 14 }).map((_, i) => (
           <SkeletonCard key={`skeleton-${i}`} />

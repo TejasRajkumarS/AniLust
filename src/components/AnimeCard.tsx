@@ -6,6 +6,7 @@ import { Anime } from '../types';
 interface AnimeCardProps {
   anime: Anime;
   variant?: 'vertical' | 'horizontal';
+  layout?: 'grid' | 'carousel';
   progress?: {
     watched: number;
     total: number;
@@ -14,7 +15,7 @@ interface AnimeCardProps {
   };
 }
 
-const AnimeCard: React.FC<AnimeCardProps> = ({ anime, variant = 'vertical', progress }) => {
+const AnimeCard: React.FC<AnimeCardProps> = ({ anime, variant = 'vertical', layout = 'grid', progress }) => {
   const title = typeof anime.title === 'string' ? anime.title : anime.title.english || anime.title.romaji || 'Unknown Title';
   const isFinished = progress && progress.percent === 100;
 
@@ -48,7 +49,12 @@ const AnimeCard: React.FC<AnimeCardProps> = ({ anime, variant = 'vertical', prog
   }
 
   return (
-    <Link to={`/info/${anime.id}`} className="flex-none w-[160px] sm:w-48 group cursor-pointer focus-visible:ring-4 focus-visible:ring-primary outline-none rounded-3xl">
+    <Link
+      to={`/info/${anime.id}`}
+      className={`${
+        layout === 'carousel' ? 'flex-none w-[150px] sm:w-44 md:w-48' : 'block w-full min-w-0'
+      } group cursor-pointer focus-visible:ring-4 focus-visible:ring-primary outline-none rounded-3xl`}
+    >
       <div className="relative aspect-[3/4.2] rounded-[1.5rem] sm:rounded-[1.8rem] overflow-hidden mb-3 md:mb-4 shadow-[0_20px_40px_-15px_rgba(0,0,0,0.7)] transition-all duration-500 lg:group-hover:-translate-y-2 lg:group-hover:shadow-[0_30px_60px_-15px_rgba(168,85,247,0.3)] border border-white/5 bg-slate-800">
         <img
           src={imageError ? fallbackImage : anime.image}

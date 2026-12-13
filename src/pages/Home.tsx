@@ -131,31 +131,31 @@ const Home: React.FC<HomeProps> = () => {
   const featuredTitle = featured ? (typeof featured.title === 'string' ? featured.title : featured.title.english || featured.title.romaji) : '';
 
   return (
-    <div className="pb-12 md:pb-20">
+    <div className="pb-28 md:pb-20">
       {featured && (
         <section
           key={`banner-${featured.id}-${selectedGenre || 'trending'}`}
-          className="relative h-[450px] md:h-[600px] w-full group overflow-hidden"
+          className="relative min-h-[380px] h-[54vh] sm:h-[60vh] max-h-[580px] w-full group overflow-hidden"
         >
           <div
-            className="absolute inset-0 bg-cover bg-center transition-transform duration-[10s] ease-linear group-hover:scale-110"
+            className="absolute inset-0 bg-cover bg-center transition-transform duration-[10s] ease-linear group-hover:scale-105"
             style={{
-              backgroundImage: `linear-gradient(to right, rgba(5, 5, 5, 1) 5%, rgba(5, 5, 5, 0.4) 50%, rgba(5, 5, 5, 0) 100%), url(${featured.cover || featured.image})`
+              backgroundImage: `linear-gradient(to right, rgba(5, 5, 5, 1) 5%, rgba(5, 5, 5, 0.55) 55%, rgba(5, 5, 5, 0.1) 100%), url(${featured.cover || featured.image})`
             }}
           ></div>
           <div className="absolute inset-0 bg-gradient-to-t from-background-dark via-transparent to-transparent"></div>
 
-          <div className="relative h-full flex flex-col justify-end md:justify-center px-6 md:px-16 max-w-5xl z-10 animate-fade-in pb-12 md:pb-0">
-            <span className="text-primary font-black uppercase tracking-[0.3em] text-[10px] mb-3">{selectedGenre ? `${selectedGenre} Sector` : 'Trending Sector'}</span>
-            <h1 className="text-white text-3xl md:text-6xl font-black leading-tight tracking-tighter mb-6 md:mb-8 drop-shadow-2xl line-clamp-2">
+          <div className="relative h-full flex flex-col justify-end md:justify-center px-4 sm:px-8 md:px-14 max-w-5xl z-10 animate-fade-in pb-14 md:pb-0">
+            <span className="text-primary font-black uppercase tracking-[0.3em] text-[10px] mb-2 sm:mb-3">{selectedGenre ? `${selectedGenre} Sector` : 'Trending Sector'}</span>
+            <h1 className="text-white text-2xl sm:text-4xl md:text-6xl font-black leading-tight tracking-tighter mb-5 md:mb-8 drop-shadow-2xl line-clamp-2">
               {featuredTitle}
             </h1>
-            <div className="flex flex-wrap gap-4">
+            <div className="flex flex-wrap gap-3 sm:gap-4">
               <Link
                 to={`/info/${featured.id}`}
-                className="bg-primary hover:bg-primary/90 text-white px-8 md:px-10 py-4 md:py-5 rounded-2xl font-black flex items-center gap-3 transition-all active:scale-95 shadow-xl text-sm md:text-lg focus:ring-4 focus:ring-primary/50 outline-none"
+                className="bg-primary hover:bg-primary/90 text-white px-6 sm:px-9 py-3.5 sm:py-4 rounded-2xl font-black flex items-center gap-2.5 sm:gap-3 transition-all active:scale-95 shadow-xl text-xs sm:text-base focus:ring-4 focus:ring-primary/50 outline-none"
               >
-                <span className="material-symbols-outlined !text-2xl md:!text-3xl">play_circle</span> WATCH NOW
+                <span className="material-symbols-outlined !text-xl sm:!text-2xl">play_circle</span> WATCH NOW
               </Link>
             </div>
           </div>
@@ -163,11 +163,11 @@ const Home: React.FC<HomeProps> = () => {
       )}
 
       {/* Genre Filter */}
-      <section className={`px-4 md:px-12 relative z-40 ${selectedGenre ? 'mt-8' : 'mt-[-30px] md:mt-[-40px] mb-12'}`}>
+      <section className={`px-4 sm:px-6 md:px-12 relative z-30 ${selectedGenre ? 'mt-6' : 'mt-[-22px] md:mt-[-30px] mb-8 md:mb-12'}`}>
         <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-2">
           <button
             onClick={() => setSelectedGenre(null)}
-            className={`px-5 py-2.5 rounded-xl text-[10px] font-black tracking-widest uppercase transition-all whitespace-nowrap border focus:ring-4 focus:ring-primary/20 outline-none ${!selectedGenre ? 'bg-primary border-primary text-white' : 'bg-card-dark border-white/10 text-slate-400'}`}
+            className={`px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-[10px] font-black tracking-widest uppercase transition-all whitespace-nowrap border focus:ring-4 focus:ring-primary/20 outline-none ${!selectedGenre ? 'bg-primary border-primary text-white' : 'bg-card-dark border-white/10 text-slate-400 hover:text-white'}`}
           >
             All
           </button>
@@ -175,7 +175,7 @@ const Home: React.FC<HomeProps> = () => {
             <button
               key={genre}
               onClick={() => setSelectedGenre(genre)}
-              className={`px-5 py-2.5 rounded-xl text-[10px] font-black tracking-widest uppercase transition-all whitespace-nowrap border focus:ring-4 focus:ring-primary/20 outline-none ${selectedGenre === genre ? 'bg-primary border-primary text-white' : 'bg-card-dark border-white/10 text-slate-400'}`}
+              className={`px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-[10px] font-black tracking-widest uppercase transition-all whitespace-nowrap border focus:ring-4 focus:ring-primary/20 outline-none ${selectedGenre === genre ? 'bg-primary border-primary text-white' : 'bg-card-dark border-white/10 text-slate-400 hover:text-white'}`}
             >
               {genre}
             </button>
@@ -183,21 +183,21 @@ const Home: React.FC<HomeProps> = () => {
         </div>
       </section>
 
-      <div className="px-4 md:px-12 space-y-16 mt-8">
+      <div className="px-4 sm:px-6 md:px-12 space-y-12 md:space-y-16 mt-6 md:mt-8">
         {continueWatching.length > 0 && !selectedGenre && (
           <section>
-            <h2 className="text-lg font-black tracking-tight uppercase mb-6 text-slate-400">Continue Watching</h2>
+            <h2 className="text-base sm:text-lg font-black tracking-tight uppercase mb-5 text-slate-400">Continue Watching</h2>
             <div className="flex gap-4 md:gap-6 overflow-x-auto hide-scrollbar pb-4">
               {continueWatching.map(anime => (
                 <Link
                   key={anime.id}
                   to={anime.lastEp ? `/watch/${encodeURIComponent(anime.lastEp.id)}?animeId=${anime.id}` : `/info/${anime.id}`}
-                  className="flex-none w-64 md:w-72 group relative overflow-hidden rounded-2xl border border-white/5 bg-card-dark focus:ring-4 focus:ring-primary outline-none"
+                  className="flex-none w-56 sm:w-64 md:w-72 group relative overflow-hidden rounded-2xl border border-white/5 bg-card-dark focus:ring-4 focus:ring-primary outline-none"
                 >
                   <div className="aspect-video relative overflow-hidden">
-                    <img src={anime.image} className="w-full h-full object-cover opacity-60 group-hover:scale-110 transition-transform duration-700" loading="lazy" />
+                    <img src={anime.image} alt="" className="w-full h-full object-cover opacity-70 group-hover:scale-110 transition-transform duration-700" loading="lazy" />
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="size-12 rounded-full bg-primary/20 backdrop-blur-md border border-primary/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="size-11 sm:size-12 rounded-full bg-primary/30 backdrop-blur-md border border-primary/50 flex items-center justify-center opacity-85 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                         <span className="material-symbols-outlined text-white !text-2xl">play_arrow</span>
                       </div>
                     </div>
@@ -217,11 +217,11 @@ const Home: React.FC<HomeProps> = () => {
 
         {selectedGenre ? (
           <section>
-            <h2 className="text-2xl font-black tracking-tighter uppercase mb-10">More in {selectedGenre}</h2>
+            <h2 className="text-xl sm:text-2xl font-black tracking-tighter uppercase mb-6 sm:mb-10">More in {selectedGenre}</h2>
             {genreLoading ? (
               <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-t-2 border-primary"></div></div>
             ) : genreResults.length > 1 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-12">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-6 md:gap-8">
                 {genreResults.slice(1).map(anime => (<AnimeCard key={anime.id} anime={anime} />))}
               </div>
             ) : genreResults.length === 1 ? (
@@ -233,17 +233,17 @@ const Home: React.FC<HomeProps> = () => {
         ) : (
           <>
             <section>
-              <h2 className="text-xl md:text-2xl font-black tracking-tight uppercase mb-8">Trending Now</h2>
-              <div className="flex gap-4 md:gap-8 overflow-x-auto hide-scrollbar pb-8">
+              <h2 className="text-lg sm:text-xl md:text-2xl font-black tracking-tight uppercase mb-5 sm:mb-8">Trending Now</h2>
+              <div className="flex gap-4 sm:gap-6 md:gap-8 overflow-x-auto hide-scrollbar pb-6 sm:pb-8">
                 {trending.slice(featured ? 1 : 0, 15).map(anime => (
-                  <AnimeCard key={anime.id} anime={anime} />
+                  <AnimeCard key={anime.id} anime={anime} layout="carousel" />
                 ))}
               </div>
             </section>
 
             <section>
-              <h2 className="text-xl md:text-2xl font-black tracking-tight uppercase mb-8">Latest Episodes</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 md:gap-8">
+              <h2 className="text-lg sm:text-xl md:text-2xl font-black tracking-tight uppercase mb-5 sm:mb-8">Latest Episodes</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 md:gap-6">
                 {recent.slice(0, 12).map(anime => (<AnimeCard key={anime.id} anime={anime} variant="horizontal" />))}
               </div>
             </section>

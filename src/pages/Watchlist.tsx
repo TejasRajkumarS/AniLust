@@ -178,14 +178,14 @@ const Watchlist: React.FC<WatchlistProps> = ({ showToast }) => {
   };
 
   return (
-    <div className="p-8 md:p-12 pb-32">
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-16 gap-8">
+    <div className="px-4 py-6 sm:p-8 md:p-12 pb-28 md:pb-24">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-10 sm:mb-14 gap-6 sm:gap-8">
         <div>
-          <div className="flex items-center gap-4 mb-4">
-             <div className="size-14 bg-primary/20 rounded-[1.5rem] flex items-center justify-center border border-primary/30 shadow-[0_0_30px_rgba(168,85,247,0.1)]">
-                <span className="material-symbols-outlined !text-3xl text-primary">bookmark</span>
+          <div className="flex items-center gap-3.5 sm:gap-4 mb-3 sm:mb-4">
+             <div className="size-12 sm:size-14 bg-primary/20 rounded-2xl sm:rounded-[1.5rem] flex items-center justify-center border border-primary/30 shadow-[0_0_30px_rgba(168,85,247,0.1)] shrink-0">
+                <span className="material-symbols-outlined !text-2xl sm:!text-3xl text-primary">bookmark</span>
              </div>
-             <h1 className="text-5xl font-black text-white tracking-tighter">My Archive</h1>
+             <h1 className="text-3xl sm:text-5xl font-black text-white tracking-tighter">My Archive</h1>
           </div>
           <div className="flex flex-wrap items-center gap-6 pl-1">
             <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">Tracking {list.length} active links</p>
@@ -223,10 +223,10 @@ const Watchlist: React.FC<WatchlistProps> = ({ showToast }) => {
       </div>
 
       {list.length > 0 && (
-        <div className="flex items-center gap-3 overflow-x-auto hide-scrollbar pb-8 mb-8 border-b border-white/5">
+        <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto hide-scrollbar pb-6 mb-6 sm:pb-8 sm:mb-8 border-b border-white/5">
           <button 
             onClick={() => setSelectedGenre(null)}
-            className={`px-8 py-3 rounded-2xl text-[10px] font-black tracking-widest uppercase transition-all whitespace-nowrap border ${!selectedGenre ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20' : 'bg-white/5 border-white/10 text-slate-500 hover:text-white'}`}
+            className={`px-5 sm:px-7 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-[10px] font-black tracking-widest uppercase transition-all whitespace-nowrap border ${!selectedGenre ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20' : 'bg-white/5 border-white/10 text-slate-500 hover:text-white'}`}
           >
             All Series
           </button>
@@ -234,7 +234,7 @@ const Watchlist: React.FC<WatchlistProps> = ({ showToast }) => {
             <button 
               key={genre}
               onClick={() => setSelectedGenre(genre)}
-              className={`px-8 py-3 rounded-2xl text-[10px] font-black tracking-widest uppercase transition-all whitespace-nowrap border ${selectedGenre === genre ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20' : 'bg-white/5 border-white/10 text-slate-500 hover:text-white'}`}
+              className={`px-5 sm:px-7 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-[10px] font-black tracking-widest uppercase transition-all whitespace-nowrap border ${selectedGenre === genre ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20' : 'bg-white/5 border-white/10 text-slate-500 hover:text-white'}`}
             >
               {genre}
             </button>
@@ -259,7 +259,7 @@ const Watchlist: React.FC<WatchlistProps> = ({ showToast }) => {
             </button>
           </div>
         ) : filteredList.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-x-10 gap-y-16 animate-fade-in">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-6 md:gap-8 animate-fade-in">
             {filteredList.map(anime => (
               <AnimeCard 
                 key={anime.id} 

@@ -3,6 +3,7 @@ import { HashRouter as Router, Routes, Route, useNavigate, Link } from 'react-ro
 import Sidebar from './components/Sidebar';
 import Logo from './components/Logo';
 import { anirakuService } from './services/anirakuService';
+import { BACKEND_URL } from './config/api';
 import { Anime } from './types';
 
 // Lazy load pages for code splitting
@@ -83,10 +84,10 @@ const HeaderSearch: React.FC = () => {
   };
 
   return (
-    <div className={`relative transition-all duration-300 ${isExpandedMobile ? 'fixed inset-x-0 top-0 bg-background-dark p-4 z-[110]' : 'w-full max-w-md'}`} ref={searchRef}>
+    <div className={`relative transition-all duration-300 ${isExpandedMobile ? 'max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:bg-background-dark max-md:p-4 max-md:z-[110] w-full md:max-w-md' : 'w-full max-w-md'}`} ref={searchRef}>
       <div className="relative group flex items-center">
         {isExpandedMobile && (
-          <button onClick={() => setIsExpandedMobile(false)} className="mr-3 text-slate-400">
+          <button onClick={() => setIsExpandedMobile(false)} aria-label="Close search" className="mr-3 text-slate-400 md:hidden">
             <span className="material-symbols-outlined">arrow_back</span>
           </button>
         )}
@@ -136,7 +137,11 @@ const HeaderSearch: React.FC = () => {
                   </button>
                 ))}
               </>
-            ) : null}
+            ) : (
+              <div className="p-6 text-center text-xs font-bold uppercase tracking-widest text-slate-500">
+                No matching titles found
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -144,26 +149,31 @@ const HeaderSearch: React.FC = () => {
   );
 };
 
-const MainLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const MainLayout: React.FC<{ children: React.ReactNode; showToast: (msg: string) => void }> = ({ children, showToast }) => {
   return (
-    <div className="flex flex-col md:flex-row min-h-screen">
+    <div className="flex flex-col md:flex-row min-h-[100dvh]">
       <Sidebar />
-      <div className="flex-1 flex flex-col relative h-screen overflow-hidden">
-        <header className="sticky top-0 right-0 px-4 md:px-8 py-4 md:py-6 flex items-center justify-between gap-4 z-40 bg-gradient-to-b from-background-dark via-background-dark/90 to-transparent backdrop-blur-md">
-          <div className="md:hidden">
-            <Link to="/"><Logo size="sm" showText={false} /></Link>
+      <div className="flex-1 flex flex-col relative h-[100dvh] overflow-hidden min-w-0">
+        <header className="sticky top-0 right-0 px-3 sm:px-6 md:px-8 py-3.5 md:py-5 flex items-center justify-between gap-3 md:gap-4 z-40 bg-gradient-to-b from-background-dark via-background-dark/95 to-transparent backdrop-blur-md">
+          <div className="md:hidden shrink-0">
+            <Link to="/" aria-label="Anilust Home"><Logo size="sm" showText={false} /></Link>
           </div>
-          <div className="flex-1 flex justify-center md:justify-start">
+          <div className="flex-1 flex justify-center md:justify-start min-w-0">
             <HeaderSearch />
           </div>
-          <div className="flex items-center gap-3 md:gap-4">
-            <button className="size-10 md:size-11 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-400 hover:text-white transition-all">
+          <div className="flex items-center gap-3 md:gap-4 shrink-0">
+            <button
+              onClick={() => showToast(BACKEND_URL ? 'Streaming relay connected (1080p active)' : 'Direct mode — set backend for episode streams')}
+              aria-label="System status"
+              title="System status"
+              className="size-10 md:size-11 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-400 hover:text-white hover:border-primary/40 transition-all"
+            >
               <span className="material-symbols-outlined !text-xl md:!text-2xl">notifications</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto hide-scrollbar pb-24 md:pb-0">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar">
           {children}
         </main>
       </div>
@@ -178,7 +188,7 @@ const App: React.FC = () => {
 
   // Wraps a page in MainLayout
   const withLayout = (page: React.ReactNode) => (
-    <MainLayout>{page}</MainLayout>
+    <MainLayout showToast={showToast}>{page}</MainLayout>
   );
 
   return (
