@@ -1,6 +1,7 @@
-import { Anime, SearchResult, Episode, StreamData, EpisodeServer } from '../types';
+import { Anime, SearchResult, SearchOptions, Episode, StreamData, EpisodeServer } from '../types';
 import { API_CONFIG, BACKEND_URL, ANIRAKU_PROXY_BASE, ANILIST_GRAPHQL_URL, requireBackend } from '../config/api';
 import { normalizeSubtitleLang } from '../utils/subtitles';
+import { normalizeQuery, rankSearchResults } from '../utils/search';
 
 interface AnirakuAnimeRecord {
   id: number;
@@ -18,14 +19,15 @@ interface AnirakuAnimeRecord {
   duration: number | null;
   genres: string[];
   averageScore: number | null;
-  popularity: number;
-  season: string | null;
+  popularity?: number | null;
+  season?: string | null;
   seasonYear: number | null;
   nextAiringEpisode: {
     episode: number;
     airingAt: number;
   } | null;
   isAdult: boolean;
+  synonyms?: string[] | null;
   coverImage: {
     extraLarge: string;
     large: string;
@@ -125,7 +127,9 @@ function mapAnirakuSearchToAnime(data: AnirakuAnimeRecord): Anime {
       romaji: data.title.romaji || 'Unknown',
       native: data.title.native || 'Unknown',
     },
-    synonyms: [],
+    // Search/browse queries fetch synonyms + popularity so the UI can
+    // match/rank alternative titles; detail queries may omit them.
+    synonyms: data.synonyms || [],
     image: data.coverImage?.extraLarge || data.coverImage?.large || '',
     cover: data.bannerImage || data.coverImage?.extraLarge || '',
     description: data.description || '',
@@ -134,6 +138,8 @@ function mapAnirakuSearchToAnime(data: AnirakuAnimeRecord): Anime {
     genres: data.genres || [],
     rating: data.averageScore || 0,
     type: data.format || 'TV',
+    totalEpisodes: data.episodes ?? undefined,
+    popularity: data.popularity ?? undefined,
     trailer: normalizeTrailer(data.trailer),
   };
 }
@@ -395,11 +401,12 @@ export const anirakuService = {
   // POST — AniList GraphQL. Goes through the backend proxy when one is
   // configured, otherwise directly to graphql.anilist.co (CORS-enabled).
   // Both return the same AniList JSON envelope: { data, errors? }.
-  queryAnilist: async (query: string, variables: any = {}): Promise<any> => {
+  queryAnilist: async (query: string, variables: any = {}, signal?: AbortSignal): Promise<any> => {
     const res = await fetch(`${API_CONFIG.anilist}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ query, variables }),
+      signal,
     });
     if (!res.ok) throw new Error(`AniList request failed: ${res.status}`);
     const json = await res.json();
@@ -409,20 +416,41 @@ export const anirakuService = {
 
   // ========== SEARCH / BROWSE (via AniList GraphQL proxy) ==========
 
-  search: async (queryStr: string, page = 1): Promise<SearchResult> => {
-    return getCached(`aniraku-search-${queryStr}-${page}`, async () => {
+  search: async (queryStr: string, page = 1, options: SearchOptions = {}): Promise<SearchResult> => {
+    const term = normalizeQuery(queryStr);
+    const perPage = Math.min(50, Math.max(1, options.perPage ?? 20));
+    // SEARCH_MATCH is meaningless without a term — fall back to popularity
+    // so the same call can power an unfiltered browse.
+    const sort = options.sort ?? (term ? 'SEARCH_MATCH' : 'POPULARITY_DESC');
+    const effectiveSort = sort === 'SEARCH_MATCH' && !term ? 'POPULARITY_DESC' : sort;
+    const cacheKey = [
+      'aniraku-search',
+      term.toLowerCase(),
+      page,
+      perPage,
+      effectiveSort,
+      (options.genres || []).join(','),
+      (options.formats || []).join(','),
+      (options.statuses || []).join(','),
+      options.seasonYearGreater ?? '',
+      options.seasonYearLesser ?? '',
+    ].join('-');
+    return getCached(cacheKey, async () => {
       const query = `
-        query ($page: Int, $search: String) {
-          Page(page: $page, perPage: 20) {
-            pageInfo { hasNextPage }
-            media(search: $search, type: ANIME, isAdult: false) {
+        query ($page: Int, $perPage: Int, $search: String, $sort: [MediaSort], $genre: [String], $format: [MediaFormat], $status: [MediaStatus], $yearGreater: FuzzyDateInt, $yearLesser: FuzzyDateInt) {
+          Page(page: $page, perPage: $perPage) {
+            pageInfo { total currentPage perPage lastPage hasNextPage }
+            media(search: $search, type: ANIME, isAdult: false, sort: $sort, genre_in: $genre, format_in: $format, status_in: $status, startDate_greater: $yearGreater, startDate_lesser: $yearLesser) {
               id title { english romaji native }
+              synonyms
               coverImage { extraLarge large }
               bannerImage
               description
               status
               genres
               averageScore
+              popularity
+              episodes
               format
               seasonYear
               trailer { id site thumbnail }
@@ -430,11 +458,31 @@ export const anirakuService = {
           }
         }
       `;
-      const data = await anirakuService.queryAnilist(query, { page, search: queryStr });
+      const data = await anirakuService.queryAnilist(query, {
+        page,
+        perPage,
+        search: term || undefined,
+        sort: [effectiveSort],
+        genre: options.genres?.length ? options.genres : undefined,
+        format: options.formats?.length ? options.formats : undefined,
+        status: options.statuses?.length ? options.statuses : undefined,
+        // Page.media has no seasonYear_greater/lesser args (verified live);
+        // year ranges go through startDate_* FuzzyDateInts (YYYYMMDD).
+        yearGreater: options.seasonYearGreater != null ? options.seasonYearGreater * 10000 + 101 : undefined,
+        yearLesser: options.seasonYearLesser != null ? options.seasonYearLesser * 10000 + 1231 : undefined,
+      }, options.signal);
+      const mapped: Anime[] = (data.Page.media || []).map(mapAnirakuSearchToAnime);
+      // Re-rank best-match results locally (exact/prefix/synonym matches
+      // first); explicit sorts (popularity, rating, dates) are respected.
+      const results = term && effectiveSort === 'SEARCH_MATCH'
+        ? rankSearchResults(mapped, term)
+        : mapped;
       return {
         currentPage: page,
         hasNextPage: data.Page.pageInfo.hasNextPage,
-        results: data.Page.media.map(mapAnirakuSearchToAnime),
+        total: data.Page.pageInfo.total,
+        lastPage: data.Page.pageInfo.lastPage,
+        results,
       };
     });
   },

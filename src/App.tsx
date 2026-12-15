@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
-import { HashRouter as Router, Routes, Route, useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { HashRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Logo from './components/Logo';
-import { anirakuService } from './services/anirakuService';
+import SearchBar from './components/SearchBar';
 import { BACKEND_URL } from './config/api';
-import { Anime } from './types';
 
 // Lazy load pages for code splitting
 const Home = lazy(() => import('./pages/Home'));
@@ -13,6 +12,7 @@ const Watch = lazy(() => import('./pages/Watch'));
 const Watchlist = lazy(() => import('./pages/Watchlist'));
 const Favorites = lazy(() => import('./pages/Favorites'));
 const Trending = lazy(() => import('./pages/Trending'));
+const Search = lazy(() => import('./pages/Search'));
 
 export const Toast: React.FC<{ message: string; show: boolean; onClose: () => void }> = ({ message, show, onClose }) => {
   useEffect(() => {
@@ -34,121 +34,6 @@ export const Toast: React.FC<{ message: string; show: boolean; onClose: () => vo
   );
 };
 
-const HeaderSearch: React.FC = () => {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Anime[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [isOpen, setIsOpen] = useState(false);
-  const [isExpandedMobile, setIsExpandedMobile] = useState(false);
-  const searchRef = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-        setIsExpandedMobile(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(async () => {
-      if (query.trim().length >= 2) {
-        setLoading(true);
-        setIsOpen(true);
-        try {
-          const data = await anirakuService.search(query);
-          setResults(data.results.slice(0, 6));
-        } catch (err) {
-          setResults([]);
-        } finally {
-          setLoading(false);
-        }
-      } else {
-        setResults([]);
-        if (query.length === 0) setIsOpen(false);
-      }
-    }, 400);
-
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  const handleResultClick = (id: string) => {
-    navigate(`/info/${id}`);
-    setIsOpen(false);
-    setIsExpandedMobile(false);
-    setQuery('');
-  };
-
-  return (
-    <div className={`relative transition-all duration-300 ${isExpandedMobile ? 'max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:bg-background-dark max-md:p-4 max-md:z-[110] w-full md:max-w-md' : 'w-full max-w-md'}`} ref={searchRef}>
-      <div className="relative group flex items-center">
-        {isExpandedMobile && (
-          <button onClick={() => setIsExpandedMobile(false)} aria-label="Close search" className="mr-3 text-slate-400 md:hidden">
-            <span className="material-symbols-outlined">arrow_back</span>
-          </button>
-        )}
-        <div className="relative flex-1">
-          <span className={`material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 transition-colors ${loading ? 'text-primary animate-pulse' : 'text-slate-500 group-focus-within:text-primary'}`}>
-            {loading ? 'sync' : 'search'}
-          </span>
-          <input 
-            type="text"
-            className="w-full bg-white/5 border border-white/10 rounded-full py-2.5 pl-12 pr-6 text-sm text-white focus:ring-2 focus:ring-primary focus:bg-white/10 outline-none transition-all placeholder:text-slate-500"
-            placeholder="Search Multiverse..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onFocus={() => {
-              if (query.length >= 2) setIsOpen(true);
-              setIsExpandedMobile(true);
-            }}
-          />
-        </div>
-      </div>
-
-      {isOpen && (query.length >= 2) && (
-        <div className="absolute top-full mt-3 w-full bg-[#0a0a0a]/98 backdrop-blur-3xl border border-white/10 rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden z-[110] animate-fade-in max-h-[70vh] overflow-y-auto">
-          <div className="p-2">
-            {loading && results.length === 0 ? (
-              <div className="p-8 text-center">
-                <div className="animate-spin size-6 border-2 border-primary border-t-transparent rounded-full mx-auto mb-2"></div>
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Scanning Nodes</p>
-              </div>
-            ) : results.length > 0 ? (
-              <>
-                {results.map((anime) => (
-                  <button
-                    key={anime.id}
-                    onClick={() => handleResultClick(anime.id)}
-                    className="w-full flex items-center gap-4 p-3 hover:bg-white/5 rounded-2xl transition-all group text-left"
-                  >
-                    <div className="size-14 rounded-xl overflow-hidden shrink-0 border border-white/5">
-                      <img src={anime.image} alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-sm font-black text-white truncate group-hover:text-primary transition-colors">
-                        {typeof anime.title === 'string' ? anime.title : anime.title.english || anime.title.romaji}
-                      </h4>
-                      <p className="text-[10px] font-black text-primary uppercase tracking-widest">{anime.type || 'TV'}</p>
-                    </div>
-                  </button>
-                ))}
-              </>
-            ) : (
-              <div className="p-6 text-center text-xs font-bold uppercase tracking-widest text-slate-500">
-                No matching titles found
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
 const MainLayout: React.FC<{ children: React.ReactNode; showToast: (msg: string) => void }> = ({ children, showToast }) => {
   return (
     <div className="flex flex-col md:flex-row min-h-[100dvh]">
@@ -159,7 +44,7 @@ const MainLayout: React.FC<{ children: React.ReactNode; showToast: (msg: string)
             <Link to="/" aria-label="Anilust Home"><Logo size="sm" showText={false} /></Link>
           </div>
           <div className="flex-1 flex justify-center md:justify-start min-w-0">
-            <HeaderSearch />
+            <SearchBar />
           </div>
           <div className="flex items-center gap-3 md:gap-4 shrink-0">
             <button
@@ -200,6 +85,7 @@ const App: React.FC = () => {
           <Route path="/watchlist" element={withLayout(<Watchlist showToast={showToast} />)} />
           <Route path="/favorites" element={withLayout(<Favorites showToast={showToast} />)} />
           <Route path="/trending" element={withLayout(<Trending />)} />
+          <Route path="/search" element={withLayout(<Search />)} />
           <Route path="/watch/:episodeId" element={withLayout(<Watch />)} />
         </Routes>
       </Suspense>
