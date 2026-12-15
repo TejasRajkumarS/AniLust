@@ -208,7 +208,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
         aria-selected={isActive}
         onMouseEnter={() => setHighlighted(index)}
         onClick={() => openAnime(anime)}
-        className={`w-full flex items-center gap-4 p-3 rounded-2xl transition-all group text-left ${isActive ? 'bg-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),inset_0_0_0_1px_rgba(255,255,255,0.08)]' : 'hover:bg-white/5'}`}
+        className={`w-full flex items-center gap-4 p-3 rounded-2xl transition-all group text-left ${isActive ? 'bg-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),inset_0_0_0_1px_rgba(255,255,255,0.08)]' : 'hover:bg-white/10'}`}
       >
         <div className="size-14 rounded-xl overflow-hidden shrink-0 border border-white/5">
           <img src={anime.image} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
@@ -217,9 +217,9 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
           <h4 className="text-sm font-black text-white truncate group-hover:text-primary transition-colors">
             <HighlightedTitle title={title} query={term} />
           </h4>
-          <p className="text-[10px] font-black text-primary uppercase tracking-widest truncate">{meta}</p>
+          <p className="text-[10px] font-black text-purple-300 uppercase tracking-widest truncate">{meta}</p>
           {anime.genres && anime.genres.length > 0 && (
-            <p className="text-[10px] text-slate-500 truncate mt-0.5">{anime.genres.slice(0, 3).join(' · ')}</p>
+            <p className="text-[10px] text-slate-300 truncate mt-0.5">{anime.genres.slice(0, 3).join(' · ')}</p>
           )}
         </div>
         {inLibrary && (
@@ -280,14 +280,14 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
       {showPanel && (
         <div className="glass-frosted absolute top-full mt-3 w-full border border-white/20 rounded-3xl overflow-hidden z-[110] animate-fade-in max-h-[70vh] overflow-y-auto">
           {/* Specular sheen that stays at the top of the frosted panel while scrolling */}
-          <div aria-hidden="true" className="pointer-events-none sticky top-0 z-10 h-8 -mb-8 bg-gradient-to-b from-white/10 to-transparent" />
+          <div aria-hidden="true" className="pointer-events-none sticky top-0 z-10 h-8 -mb-8 bg-gradient-to-b from-white/5 to-transparent" />
           <div className="p-2">
             {!isSearching ? (
               <>
                 {recents.length > 0 && (
                   <div className="mb-2">
                     <div className="flex items-center justify-between px-3 pt-2 pb-1">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Recent searches</p>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-300">Recent searches</p>
                       <button
                         className="text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-white"
                         onMouseDown={(e) => { e.preventDefault(); clearRecentSearches(); setRecents([]); inputRef.current?.focus(); }}
@@ -314,12 +314,12 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
                 )}
                 {trending.length > 0 && (
                   <div>
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-3 pt-2 pb-1">Trending now</p>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-300 px-3 pt-2 pb-1">Trending now</p>
                     {trending.map((anime, i) => renderAnimeRow(anime, i, false))}
                   </div>
                 )}
                 {recents.length === 0 && trending.length === 0 && (
-                  <p className="p-6 text-center text-xs font-bold uppercase tracking-widest text-slate-500">
+                  <p className="p-6 text-center text-xs font-bold uppercase tracking-widest text-slate-300">
                     Type at least {MIN_LENGTH} characters to search the multiverse
                   </p>
                 )}
@@ -327,7 +327,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
             ) : loading && combined.length === 0 ? (
               <div className="p-8 text-center" role="status">
                 <div className="animate-spin size-6 border-2 border-primary border-t-transparent rounded-full mx-auto mb-2"></div>
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Scanning Nodes</p>
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-300">Scanning Nodes</p>
               </div>
             ) : error && combined.length === 0 ? (
               <div className="p-6 text-center">
@@ -344,7 +344,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
             ) : combined.length > 0 ? (
               <>
                 {localMatches.length > 0 && (
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-3 pt-2 pb-1">In your library</p>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-300 px-3 pt-2 pb-1">In your library</p>
                 )}
                 <div role="listbox" id={listId} aria-label="Search suggestions">
                   {combined.map((anime, i) => renderAnimeRow(anime, i, i < localMatches.length))}
@@ -352,7 +352,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
               </>
             ) : (
               <div className="p-6 text-center">
-                <p className="text-xs font-bold uppercase tracking-widest text-slate-500">No matching titles found</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-slate-300">No matching titles found</p>
                 <p className="text-[11px] text-slate-600 mt-2">Try a different title, romaji, or native name.</p>
               </div>
             )}

@@ -22,34 +22,38 @@ video::cue {
 .glass-effect {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.12),
-    rgba(255, 255, 255, 0.04) 45%,
-    rgba(255, 255, 255, 0.07)
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0.07) 45%,
+    rgba(24, 18, 38, 0.28)
   );
-  -webkit-backdrop-filter: blur(20px) saturate(180%) brightness(0.95);
-  backdrop-filter: blur(20px) saturate(180%) brightness(0.95);
+  -webkit-backdrop-filter: blur(24px) saturate(180%) brightness(0.85);
+  backdrop-filter: blur(24px) saturate(180%) brightness(0.85);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
     inset 0 -1px 0 rgba(255, 255, 255, 0.05);
 }
 
 /* Strong frosted glass for floating panels over busy imagery (search dropdown).
-   Darker tint + brightness(0.8) keep white text readable over bright banners. */
+   Readability first: the gradient is dark-dominant at every stop (78-92%
+   alpha) so no row sits over a near-transparent area, and the backdrop is
+   blurred harder and darkened so busy posters behind melt away. */
 .glass-frosted {
   background: linear-gradient(
     160deg,
-    rgba(255, 255, 255, 0.14),
-    rgba(255, 255, 255, 0.05) 35%,
-    rgba(12, 9, 20, 0.58) 75%,
-    rgba(88, 28, 135, 0.38)
+    rgba(48, 38, 68, 0.80),
+    rgba(22, 17, 34, 0.88) 35%,
+    rgba(12, 9, 20, 0.92) 75%,
+    rgba(52, 22, 88, 0.90)
   );
-  -webkit-backdrop-filter: blur(28px) saturate(190%) brightness(0.8);
-  backdrop-filter: blur(28px) saturate(190%) brightness(0.8);
+  -webkit-backdrop-filter: blur(32px) saturate(180%) brightness(0.65);
+  backdrop-filter: blur(32px) saturate(180%) brightness(0.65);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 0 -1px 0 rgba(255, 255, 255, 0.06),
     inset 1px 0 0 rgba(255, 255, 255, 0.08),
-    0 24px 60px rgba(0, 0, 0, 0.55);
+    0 24px 60px rgba(0, 0, 0, 0.6);
+  /* Inherits into panel text — extra separation from any bleed-through. */
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
 }
 
 /* Input pill brightens + rings while focused (replaces focus:bg-white/10
