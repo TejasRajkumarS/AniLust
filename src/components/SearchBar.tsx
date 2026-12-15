@@ -208,7 +208,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
         aria-selected={isActive}
         onMouseEnter={() => setHighlighted(index)}
         onClick={() => openAnime(anime)}
-        className={`w-full flex items-center gap-4 p-3 rounded-2xl transition-all group text-left ${isActive ? 'bg-white/10' : 'hover:bg-white/5'}`}
+        className={`w-full flex items-center gap-4 p-3 rounded-2xl transition-all group text-left ${isActive ? 'bg-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),inset_0_0_0_1px_rgba(255,255,255,0.08)]' : 'hover:bg-white/5'}`}
       >
         <div className="size-14 rounded-xl overflow-hidden shrink-0 border border-white/5">
           <img src={anime.image} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
@@ -257,7 +257,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
             aria-autocomplete="list"
             autoComplete="off"
             spellCheck={false}
-            className="w-full bg-white/5 border border-white/10 rounded-full py-2.5 pl-12 pr-10 text-sm text-white focus:ring-2 focus:ring-primary focus:bg-white/10 outline-none transition-all placeholder:text-slate-500"
+            className="glass-effect glass-input w-full border border-white/15 rounded-full py-2.5 pl-12 pr-10 text-sm text-white outline-none transition-all placeholder:text-slate-400"
             placeholder={placeholder}
             value={query}
             autoFocus={autoFocus}
@@ -278,7 +278,9 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
       </div>
 
       {showPanel && (
-        <div className="absolute top-full mt-3 w-full bg-[#0a0a0a]/98 backdrop-blur-3xl border border-white/10 rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden z-[110] animate-fade-in max-h-[70vh] overflow-y-auto">
+        <div className="glass-frosted absolute top-full mt-3 w-full border border-white/20 rounded-3xl overflow-hidden z-[110] animate-fade-in max-h-[70vh] overflow-y-auto">
+          {/* Specular sheen that stays at the top of the frosted panel while scrolling */}
+          <div aria-hidden="true" className="pointer-events-none sticky top-0 z-10 h-8 -mb-8 bg-gradient-to-b from-white/10 to-transparent" />
           <div className="p-2">
             {!isSearching ? (
               <>
@@ -362,7 +364,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
                 aria-selected={highlighted === combined.length}
                 onMouseEnter={() => setHighlighted(combined.length)}
                 onClick={() => goToSearchPage(term)}
-                className={`w-full flex items-center justify-center gap-2 mt-1 px-3 py-3 rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all ${highlighted === combined.length ? 'bg-primary text-white' : 'bg-white/5 text-slate-300 hover:bg-white/10'}`}
+                className={`w-full flex items-center justify-center gap-2 mt-1 px-3 py-3 rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all ${highlighted === combined.length ? 'bg-primary/85 text-white backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-1px_0_rgba(0,0,0,0.2)]' : 'bg-white/10 text-slate-200 hover:bg-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] backdrop-blur-md'}`}
               >
                 See all results for “{term}”
                 <span className="material-symbols-outlined !text-base">arrow_forward</span>
