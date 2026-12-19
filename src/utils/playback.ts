@@ -112,6 +112,17 @@ export function getActiveSkipRange(
 }
 
 /**
+ * Target playback time after a relative seek, clamped to [0, duration].
+ * Unknown/zero duration clamps at 0 only (duration may not have loaded yet).
+ */
+export function getSeekTarget(current: number, delta: number, duration: number): number {
+  const base = Number.isFinite(current) ? current : 0;
+  const step = Number.isFinite(delta) ? delta : 0;
+  const max = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
+  return Math.min(max, Math.max(0, base + step));
+}
+
+/**
  * Seconds → clock label: 65 → "1:05", 3725 → "1:02:05".
  * Invalid/negative input formats as "0:00".
  */

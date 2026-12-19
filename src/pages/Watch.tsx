@@ -14,6 +14,7 @@ import {
   getAutoNextPreference,
   setAutoNextPreference,
   getActiveSkipRange,
+  getSeekTarget,
 } from '../utils/playback';
 
 const AUTO_NEXT_SECONDS = 5;
@@ -70,11 +71,29 @@ const Watch: React.FC = () => {
   const [aniSkip, setAniSkip] = useState<SkipTimes>({});
   const [videoDuration, setVideoDuration] = useState(0);
 
+  // Custom player chrome state
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPip, setIsPip] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [controlsActivity, setControlsActivity] = useState(0);
+  const [chromePinned, setChromePinned] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [bufferedEnd, setBufferedEnd] = useState(0);
+  const [seekFeedback, setSeekFeedback] = useState<{ dir: 'back' | 'forward'; id: number } | null>(null);
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const subBlobUrlsRef = useRef<Record<number, string>>({});
   const subAbortRef = useRef<AbortController | null>(null);
+  const tapTimerRef = useRef<number | null>(null);
+  const seekFeedbackTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number } | null>(null);
+  const lastWakeRef = useRef(0);
 
   // Show cold-start hint if stream resolution takes > 3s (e.g. sleeping Render instance).
   useEffect(() => {
@@ -513,6 +532,12 @@ const Watch: React.FC = () => {
     setSkipPrompt(null);
     setAniSkip({});
     setVideoDuration(0);
+    setCurrentTime(0);
+    setBufferedEnd(0);
+    setSeekFeedback(null);
+    setIsBuffering(false);
+    setControlsVisible(true);
+    lastTapRef.current = null;
   }, [animeId, episodeId]);
 
   // Aniraku's stream payload carries no intro/outro ranges (verified live), so
@@ -613,6 +638,247 @@ const Watch: React.FC = () => {
     setSkipPrompt(null);
   };
 
+  // ---------- Custom player chrome: controls, gestures, media events ----------
+
+  const wakeControls = useCallback(() => {
+    setControlsVisible(true);
+    const now = Date.now();
+    if (now - lastWakeRef.current > 250) {
+      lastWakeRef.current = now;
+      setControlsActivity(n => n + 1);
+    }
+  }, []);
+
+  // Auto-hide the dock while playing (always visible when paused).
+  useEffect(() => {
+    if (!controlsVisible || !isPlaying || loading || error || autoNextCountdown !== null || chromePinned) return;
+    const timer = window.setTimeout(() => setControlsVisible(false), 3200);
+    return () => window.clearTimeout(timer);
+  }, [controlsVisible, isPlaying, loading, error, autoNextCountdown, controlsActivity, chromePinned]);
+
+  useEffect(() => () => {
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    if (seekFeedbackTimerRef.current) window.clearTimeout(seekFeedbackTimerRef.current);
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused || video.ended) {
+      if (video.ended) video.currentTime = 0;
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+    wakeControls();
+  }, [wakeControls]);
+
+  const seekBy = useCallback((delta: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const target = getSeekTarget(video.currentTime, delta, video.duration);
+    video.currentTime = target;
+    setCurrentTime(target);
+    wakeControls();
+  }, [wakeControls]);
+
+  const flashSeekFeedback = useCallback((dir: 'back' | 'forward') => {
+    setSeekFeedback({ dir, id: Date.now() });
+    if (seekFeedbackTimerRef.current) window.clearTimeout(seekFeedbackTimerRef.current);
+    seekFeedbackTimerRef.current = window.setTimeout(() => setSeekFeedback(null), 650);
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const next = !video.muted;
+    video.muted = next;
+    if (!next && video.volume === 0) video.volume = 0.6;
+    setIsMuted(next);
+    wakeControls();
+  }, [wakeControls]);
+
+  const handleVolumeInput = (value: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const next = Math.min(1, Math.max(0, value));
+    video.volume = next;
+    video.muted = next === 0;
+    setVolume(next);
+    setIsMuted(next === 0);
+    wakeControls();
+  };
+
+  const toggleFullscreen = useCallback(() => {
+    const video = videoRef.current;
+    const container = playerContainerRef.current;
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else if (container?.requestFullscreen) {
+      container.requestFullscreen().catch(() => {
+        (video as any)?.webkitEnterFullscreen?.();
+      });
+    } else {
+      (video as any)?.webkitEnterFullscreen?.();
+    }
+    wakeControls();
+  }, [wakeControls]);
+
+  const pipSupported = typeof document !== 'undefined' && Boolean((document as any).pictureInPictureEnabled);
+
+  const togglePip = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      if ((document as any).pictureInPictureElement) {
+        await (document as any).exitPictureInPicture();
+      } else {
+        await (video as any).requestPictureInPicture();
+      }
+    } catch {
+      /* PiP can be blocked by the browser; ignore */
+    }
+    wakeControls();
+  }, [wakeControls]);
+
+  const handleScrub = (value: number) => {
+    const video = videoRef.current;
+    const target = getSeekTarget(value, 0, video?.duration || videoDuration);
+    setCurrentTime(target);
+    if (video) video.currentTime = target;
+    wakeControls();
+  };
+
+  // Single tap toggles chrome; double tap left/third seeks back, right seeks
+  // forward, and double tap center toggles play/pause.
+  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (loading || error) return;
+    if ((e.target as HTMLElement).closest('[data-player-control]')) return;
+    const now = Date.now();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const last = lastTapRef.current;
+    if (last && now - last.time < 260) {
+      lastTapRef.current = null;
+      if (tapTimerRef.current) {
+        window.clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      const ratio = rect.width > 0 ? x / rect.width : 0.5;
+      if (ratio < 0.4) {
+        seekBy(-10);
+        flashSeekFeedback('back');
+      } else if (ratio > 0.6) {
+        seekBy(10);
+        flashSeekFeedback('forward');
+      } else {
+        togglePlay();
+      }
+      return;
+    }
+    lastTapRef.current = { time: now, x };
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    tapTimerRef.current = window.setTimeout(() => {
+      tapTimerRef.current = null;
+      if (!controlsVisible) wakeControls();
+      else if (isPlaying) setControlsVisible(false);
+    }, 270);
+  };
+
+  // Sync chrome state with the <video> element events.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const onPlay = () => {
+      setIsPlaying(true);
+      wakeControls();
+    };
+    const onPlaying = () => {
+      setIsPlaying(true);
+      setIsBuffering(false);
+    };
+    const onPause = () => {
+      setIsPlaying(false);
+      setIsBuffering(false);
+      setControlsVisible(true);
+    };
+    const onEnded = () => {
+      setIsPlaying(false);
+      setIsBuffering(false);
+      setControlsVisible(true);
+    };
+    const onWaiting = () => {
+      if (!video.paused && !video.ended) setIsBuffering(true);
+    };
+    const onBufferingDone = () => setIsBuffering(false);
+    const onTimeUpdate = () => setCurrentTime(video.currentTime);
+    const onSeeking = () => setCurrentTime(video.currentTime);
+    const onSeeked = () => {
+      setIsBuffering(false);
+      setCurrentTime(video.currentTime);
+    };
+    const onProgress = () => {
+      let end = 0;
+      for (let i = 0; i < video.buffered.length; i++) {
+        end = Math.max(end, video.buffered.end(i));
+      }
+      setBufferedEnd(end);
+    };
+    const onVolumeChange = () => {
+      setIsMuted(video.muted);
+      setVolume(video.volume);
+    };
+    const onEmptied = () => {
+      setCurrentTime(0);
+      setBufferedEnd(0);
+      setIsPlaying(false);
+      setIsBuffering(false);
+    };
+    const onEnterPip = () => setIsPip(true);
+    const onLeavePip = () => setIsPip(false);
+
+    video.addEventListener('play', onPlay);
+    video.addEventListener('playing', onPlaying);
+    video.addEventListener('pause', onPause);
+    video.addEventListener('ended', onEnded);
+    video.addEventListener('waiting', onWaiting);
+    video.addEventListener('canplay', onBufferingDone);
+    video.addEventListener('timeupdate', onTimeUpdate);
+    video.addEventListener('seeking', onSeeking);
+    video.addEventListener('seeked', onSeeked);
+    video.addEventListener('progress', onProgress);
+    video.addEventListener('durationchange', onProgress);
+    video.addEventListener('volumechange', onVolumeChange);
+    video.addEventListener('emptied', onEmptied);
+    video.addEventListener('enterpictureinpicture', onEnterPip);
+    video.addEventListener('leavepictureinpicture', onLeavePip);
+
+    return () => {
+      video.removeEventListener('play', onPlay);
+      video.removeEventListener('playing', onPlaying);
+      video.removeEventListener('pause', onPause);
+      video.removeEventListener('ended', onEnded);
+      video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('canplay', onBufferingDone);
+      video.removeEventListener('timeupdate', onTimeUpdate);
+      video.removeEventListener('seeking', onSeeking);
+      video.removeEventListener('seeked', onSeeked);
+      video.removeEventListener('progress', onProgress);
+      video.removeEventListener('durationchange', onProgress);
+      video.removeEventListener('volumechange', onVolumeChange);
+      video.removeEventListener('emptied', onEmptied);
+      video.removeEventListener('enterpictureinpicture', onEnterPip);
+      video.removeEventListener('leavepictureinpicture', onLeavePip);
+    };
+  }, [wakeControls]);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
   // Keyboard shortcuts for desktop playback control
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -625,28 +891,33 @@ const Watch: React.FC = () => {
         case ' ':
         case 'k':
           e.preventDefault();
-          if (video.paused) video.play().catch(() => {});
-          else video.pause();
+          if (video.paused || video.ended) {
+            if (video.ended) video.currentTime = 0;
+            video.play().catch(() => {});
+          } else {
+            video.pause();
+          }
+          wakeControls();
           break;
         case 'arrowleft':
         case 'j':
           e.preventDefault();
-          video.currentTime = Math.max(0, video.currentTime - 10);
+          video.currentTime = getSeekTarget(video.currentTime, -10, video.duration);
+          wakeControls();
           break;
         case 'arrowright':
         case 'l':
           e.preventDefault();
-          video.currentTime = Math.min(video.duration || video.currentTime + 10, video.currentTime + 10);
+          video.currentTime = getSeekTarget(video.currentTime, 10, video.duration);
+          wakeControls();
           break;
         case 'm':
           video.muted = !video.muted;
+          wakeControls();
           break;
         case 'f':
-          if (!document.fullscreenElement) {
-            (playerContainerRef.current || video).requestFullscreen?.().catch(() => {});
-          } else {
-            document.exitFullscreen?.().catch(() => {});
-          }
+          e.preventDefault();
+          toggleFullscreen();
           break;
         case 'n':
           if (e.shiftKey && nextEpisode) goToEpisode(nextEpisode);
@@ -658,7 +929,7 @@ const Watch: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [nextEpisode, prevEpisode, goToEpisode]);
+  }, [nextEpisode, prevEpisode, goToEpisode, toggleFullscreen, wakeControls]);
 
   const episodeRanges = useMemo(() => {
     if (episodes.length <= EPISODES_PER_PAGE) return [];
@@ -681,6 +952,23 @@ const Watch: React.FC = () => {
   }, [episodes, episodeRanges, epRangeIndex]);
 
   const titleText = typeof anime?.title === 'string' ? anime.title : anime?.title?.english || anime?.title?.romaji || 'Anime';
+
+  // Derived player chrome values
+  const duration = videoDuration > 0 ? videoDuration : 0;
+  const playedPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+  const bufferedPct = duration > 0 ? Math.min(100, Math.max(100 * (currentTime / duration), (bufferedEnd / duration) * 100)) : 0;
+  const skipSegments = duration > 0
+    ? (['intro', 'outro'] as const).flatMap(key => {
+        const range = skipRanges[key];
+        if (!range) return [];
+        const left = Math.min(100, Math.max(0, (range.start / duration) * 100));
+        const right = Math.min(100, Math.max(0, (range.end / duration) * 100));
+        if (right <= left) return [];
+        return [{ key, left, width: right - left }];
+      })
+    : [];
+  const isEnded = !isPlaying && duration > 0 && currentTime >= duration - 0.1;
+  const showChrome = !loading && !error && autoNextCountdown === null && (controlsVisible || !isPlaying);
 
   return (
     <div className={`px-3 sm:px-6 lg:px-8 pt-2 pb-28 md:pb-14 mx-auto space-y-5 sm:space-y-6 transition-all ${theaterWide ? 'max-w-full' : 'max-w-6xl'}`}>
@@ -732,18 +1020,20 @@ const Watch: React.FC = () => {
         </div>
       </div>
 
-      {/* Video Player Stage — constrained height so native controls never clip below fold */}
+      {/* Video Player Stage — constrained height so custom chrome never clips below fold */}
       <div
         ref={playerContainerRef}
-        className="relative w-full aspect-video max-h-[75vh] bg-black rounded-2xl md:rounded-3xl overflow-hidden border border-white/10 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.9)] flex items-center justify-center"
+        className={`player-stage relative w-full aspect-video max-h-[75vh] bg-black rounded-2xl md:rounded-3xl overflow-hidden border border-white/10 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.9)] flex items-center justify-center select-none touch-manipulation ${
+          showChrome ? '' : 'cursor-none'
+        }`}
+        onPointerMove={wakeControls}
+        onPointerDown={wakeControls}
       >
         <video
           ref={videoRef}
           className="w-full h-full object-contain bg-black"
-          controls
           playsInline
           crossOrigin="anonymous"
-          controlsList="nodownload"
         >
           {hlsSubTracks.length === 0 &&
             Object.keys(convertedSubs).map(idxStr => {
@@ -765,8 +1055,52 @@ const Watch: React.FC = () => {
             })}
         </video>
 
+        {/* Tap / double-tap gesture layer: single tap toggles chrome, double tap seeks ±10s (center: play/pause) */}
+        <div
+          className="absolute inset-0 z-10"
+          onClick={handleStageClick}
+          aria-hidden="true"
+        />
+
+        {isBuffering && !loading && !error && autoNextCountdown === null && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+            <div className="size-14 rounded-full glass-effect border border-white/10 flex items-center justify-center">
+              <div className="animate-spin rounded-full h-8 w-8 border-[3px] border-white/15 border-t-primary"></div>
+            </div>
+          </div>
+        )}
+
+        {seekFeedback && !loading && !error && (
+          <div
+            key={seekFeedback.id}
+            className={`seek-feedback absolute top-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-center gap-1 px-4 py-3 rounded-2xl bg-black/45 backdrop-blur-sm border border-white/10 text-white ${
+              seekFeedback.dir === 'back' ? 'left-[14%] -translate-x-1/2' : 'right-[14%] translate-x-1/2'
+            }`}
+          >
+            <span className="material-symbols-outlined !text-3xl">
+              {seekFeedback.dir === 'back' ? 'replay_10' : 'forward_10'}
+            </span>
+            <span className="text-[10px] font-black uppercase tracking-widest">
+              {seekFeedback.dir === 'back' ? '−10s' : '+10s'}
+            </span>
+          </div>
+        )}
+
+        {!loading && !error && !isPlaying && autoNextCountdown === null && !isBuffering && (
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={isEnded ? 'Replay episode' : 'Play'}
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 size-16 sm:size-20 rounded-full glass-effect border border-white/20 flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-all shadow-[0_10px_40px_rgba(0,0,0,0.55)]"
+          >
+            <span className="material-symbols-outlined !text-4xl sm:!text-5xl ml-0.5">
+              {isEnded ? 'replay' : 'play_arrow'}
+            </span>
+          </button>
+        )}
+
         {loading && (
-          <div className="absolute inset-0 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+          <div className="absolute inset-0 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-30">
             <div className="animate-spin rounded-full h-12 w-12 sm:h-16 sm:w-16 border-4 border-white/10 border-t-primary shadow-[0_0_50px_rgba(168,85,247,0.35)]"></div>
             <p className="mt-5 text-[10px] sm:text-xs font-black uppercase tracking-[0.3em] text-slate-300 animate-pulse">
               Resolving Stream...
@@ -780,7 +1114,7 @@ const Watch: React.FC = () => {
         )}
 
         {!loading && error && (
-          <div className="absolute inset-0 bg-black/95 flex flex-col items-center justify-center p-6 text-center z-20">
+          <div className="absolute inset-0 bg-black/95 flex flex-col items-center justify-center p-6 text-center z-30">
             <div className="size-16 sm:size-20 bg-red-500/10 rounded-full flex items-center justify-center mb-4 sm:mb-6 border border-red-500/20">
               <span className="material-symbols-outlined text-red-500 text-3xl sm:text-4xl">sensors_off</span>
             </div>
@@ -806,7 +1140,7 @@ const Watch: React.FC = () => {
         )}
 
         {resumeNotice && (
-          <div className="absolute bottom-16 left-3 z-20 glass-effect rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none">
+          <div className="absolute bottom-28 left-3 z-20 glass-effect rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none">
             <span className="material-symbols-outlined !text-sm text-primary">history</span>
             Resuming from {resumeNotice}
           </div>
@@ -814,16 +1148,165 @@ const Watch: React.FC = () => {
 
         {skipPrompt && (
           <button
+            type="button"
             onClick={() => skipRange(skipPrompt)}
-            className="absolute bottom-16 right-3 z-20 glass-effect border border-white/20 rounded-xl px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in"
+            className="absolute bottom-28 right-3 z-20 glass-effect border border-white/20 rounded-xl px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in"
           >
             <span className="material-symbols-outlined !text-base">fast_forward</span>
             Skip {skipPrompt === 'intro' ? 'Intro' : 'Outro'}
           </button>
         )}
 
+        {/* Custom control dock */}
+        <div
+          data-player-control
+          onPointerEnter={(e) => {
+            if (e.pointerType === 'mouse') setChromePinned(true);
+          }}
+          onPointerLeave={(e) => {
+            if (e.pointerType === 'mouse') {
+              setChromePinned(false);
+              wakeControls();
+            }
+          }}
+          onFocus={(e) => {
+            if ((e.target as HTMLElement).matches?.(':focus-visible')) setChromePinned(true);
+          }}
+          onBlur={() => setChromePinned(false)}
+          className={`absolute inset-x-2 sm:inset-x-4 bottom-2 sm:bottom-3 z-20 transition-all duration-300 ${
+            showChrome ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
+          }`}
+        >
+          <div className="glass-effect rounded-2xl border border-white/10 px-3 pt-2 pb-2 sm:px-4 shadow-[0_18px_50px_rgba(0,0,0,0.55)]">
+            {/* Scrubber row: buffered + skip-range markers + played + input */}
+            <div className="flex items-center gap-2 sm:gap-3">
+              <span className="w-10 sm:w-12 text-right text-[10px] sm:text-[11px] font-bold tabular-nums text-white/90 shrink-0">
+                {formatPlaybackTime(currentTime)}
+              </span>
+              <div className="relative flex-1 h-6 flex items-center">
+                <div className="relative w-full h-1.5 sm:h-2 rounded-full bg-white/15 overflow-hidden">
+                  <div className="absolute inset-y-0 left-0 bg-white/25" style={{ width: `${bufferedPct}%` }} />
+                  {skipSegments.map(seg => (
+                    <div
+                      key={seg.key}
+                      className="absolute inset-y-0 bg-primary/45"
+                      style={{ left: `${seg.left}%`, width: `${seg.width}%` }}
+                      title={seg.key === 'intro' ? 'Intro' : 'Outro'}
+                    />
+                  ))}
+                  <div className="absolute inset-y-0 left-0 bg-primary" style={{ width: `${playedPct}%` }} />
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={duration || 0}
+                  step={0.1}
+                  value={duration > 0 ? Math.min(currentTime, duration) : 0}
+                  onChange={(e) => handleScrub(Number(e.target.value))}
+                  disabled={duration <= 0}
+                  aria-label="Seek"
+                  aria-valuetext={`${formatPlaybackTime(currentTime)} of ${formatPlaybackTime(duration)}`}
+                  className="player-scrubber absolute inset-0"
+                />
+              </div>
+              <span className="w-10 sm:w-12 text-[10px] sm:text-[11px] font-bold tabular-nums text-white/60 shrink-0">
+                {formatPlaybackTime(duration)}
+              </span>
+            </div>
+
+            {/* Buttons row */}
+            <div className="flex items-center justify-between gap-1 mt-1">
+              <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => seekBy(-10)}
+                  aria-label="Back 10 seconds"
+                  title="Back 10s (←)"
+                  className="size-10 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
+                >
+                  <span className="material-symbols-outlined !text-[22px]">replay_10</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  aria-label={isPlaying ? 'Pause' : isEnded ? 'Replay episode' : 'Play'}
+                  title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                  className="size-11 sm:size-10 flex items-center justify-center rounded-xl bg-primary text-white shadow-lg shadow-primary/30 hover:bg-primary/90 active:scale-95 transition-all shrink-0"
+                >
+                  <span className="material-symbols-outlined !text-[24px]">
+                    {isPlaying ? 'pause' : isEnded ? 'replay' : 'play_arrow'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => seekBy(10)}
+                  aria-label="Forward 10 seconds"
+                  title="Forward 10s (→)"
+                  className="size-10 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
+                >
+                  <span className="material-symbols-outlined !text-[22px]">forward_10</span>
+                </button>
+                <span className="ml-1.5 hidden lg:inline text-[10px] font-black uppercase tracking-widest text-white/50 truncate max-w-[220px]">
+                  {currentEp?.title || `Episode ${episodeNumber}`}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                  aria-pressed={isMuted || volume === 0}
+                  title={isMuted || volume === 0 ? 'Unmute (M)' : 'Mute (M)'}
+                  className="size-10 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
+                >
+                  <span className="material-symbols-outlined !text-[22px]">
+                    {isMuted || volume === 0 ? 'volume_off' : volume < 0.5 ? 'volume_down' : 'volume_up'}
+                  </span>
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => handleVolumeInput(Number(e.target.value))}
+                  aria-label="Volume"
+                  className="hidden md:block w-20 h-1 accent-primary cursor-pointer"
+                />
+                {pipSupported && (
+                  <button
+                    type="button"
+                    onClick={togglePip}
+                    aria-label={isPip ? 'Exit picture-in-picture' : 'Picture-in-picture'}
+                    aria-pressed={isPip}
+                    title="Picture-in-picture"
+                    className={`size-10 hidden sm:flex items-center justify-center rounded-xl hover:bg-white/10 active:scale-95 transition-all ${
+                      isPip ? 'text-primary' : 'text-white/85 hover:text-white'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined !text-[22px]">picture_in_picture_alt</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  aria-pressed={isFullscreen}
+                  title={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
+                  className="size-10 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
+                >
+                  <span className="material-symbols-outlined !text-[22px]">
+                    {isFullscreen ? 'fullscreen_exit' : 'fullscreen'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {autoNextCountdown !== null && nextEpisode && (
-          <div className="absolute inset-0 z-30 bg-black/75 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-6 text-center">
+          <div className="absolute inset-0 z-40 bg-black/75 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-6 text-center">
             <p className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Up next</p>
             <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight">
               Episode {nextEpisode.number}
