@@ -11,6 +11,18 @@ video::cue {
   line-height: 1.4;
 }
 
+/* Native video controls: dark chrome and the site's purple accent where honored. */
+.watch-video {
+  color-scheme: dark;
+  accent-color: #a855f7;
+}
+
+/* Chromium: tint the native control panel toward the site's purple-black.
+   Other browsers ignore this pseudo-element and keep their own dark controls. */
+.watch-video::-webkit-media-controls-panel {
+  background-image: linear-gradient(to top, rgba(10, 6, 18, 0.95), rgba(10, 6, 18, 0.55));
+}
+
 /*
  * Liquid Glass (web translation of the iOS 26 material):
  * translucent gradient fill + backdrop blur/saturate so content behind the

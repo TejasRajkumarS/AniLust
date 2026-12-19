@@ -788,14 +788,14 @@ const Watch: React.FC = () => {
         </div>
       </div>
 
-      {/* Video Player Stage — constrained height so native controls never clip below fold */}
+      {/* Video Player Stage — native controls inside the site's purple/dark theme */}
       <div
         ref={playerContainerRef}
-        className="relative w-full aspect-video max-h-[75vh] bg-black rounded-2xl md:rounded-3xl overflow-hidden border border-white/10 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.9)] flex items-center justify-center"
+        className="relative w-full aspect-video max-h-[75vh] bg-[#07030d] rounded-2xl md:rounded-3xl overflow-hidden border border-primary/20 shadow-[0_0_0_1px_rgba(168,85,247,0.12),0_25px_70px_-15px_rgba(0,0,0,0.9),0_0_60px_-18px_rgba(168,85,247,0.55)] flex items-center justify-center"
       >
         <video
           ref={videoRef}
-          className="w-full h-full object-contain bg-black"
+          className="watch-video w-full h-full object-contain bg-transparent"
           controls
           playsInline
           crossOrigin="anonymous"
@@ -822,7 +822,7 @@ const Watch: React.FC = () => {
         </video>
 
         {loading && (
-          <div className="absolute inset-0 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+          <div className="absolute inset-0 bg-[#07030d]/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
             <div className="animate-spin rounded-full h-12 w-12 sm:h-16 sm:w-16 border-4 border-white/10 border-t-primary shadow-[0_0_50px_rgba(168,85,247,0.35)]"></div>
             <p className="mt-5 text-[10px] sm:text-xs font-black uppercase tracking-[0.3em] text-slate-300 animate-pulse">
               Resolving Stream...
@@ -836,7 +836,7 @@ const Watch: React.FC = () => {
         )}
 
         {!loading && error && (
-          <div className="absolute inset-0 bg-black/95 flex flex-col items-center justify-center p-6 text-center z-20">
+          <div className="absolute inset-0 bg-[#07030d]/95 flex flex-col items-center justify-center p-6 text-center z-20">
             <div className="size-16 sm:size-20 bg-red-500/10 rounded-full flex items-center justify-center mb-4 sm:mb-6 border border-red-500/20">
               <span className="material-symbols-outlined text-red-500 text-3xl sm:text-4xl">sensors_off</span>
             </div>
@@ -862,7 +862,7 @@ const Watch: React.FC = () => {
         )}
 
         {resumeNotice && (
-          <div className="absolute bottom-16 left-3 z-20 glass-effect rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none">
+          <div className="absolute bottom-16 left-3 z-20 glass-effect border border-primary/25 rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none shadow-lg shadow-primary/10">
             <span className="material-symbols-outlined !text-sm text-primary">history</span>
             Resuming from {resumeNotice}
           </div>
@@ -872,15 +872,15 @@ const Watch: React.FC = () => {
           <button
             type="button"
             onClick={() => skipRange(skipPrompt)}
-            className="absolute bottom-16 right-3 z-20 glass-effect border border-white/20 rounded-xl px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in"
+            className="absolute bottom-16 right-3 z-20 glass-effect border border-primary/30 rounded-xl px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in shadow-lg shadow-primary/20"
           >
-            <span className="material-symbols-outlined !text-base">fast_forward</span>
+            <span className="material-symbols-outlined !text-base text-primary">fast_forward</span>
             Skip {skipPrompt === 'intro' ? 'Intro' : 'Outro'}
           </button>
         )}
 
         {autoNextCountdown !== null && nextEpisode && (
-          <div className="absolute inset-0 z-30 bg-black/75 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-6 text-center">
+          <div className="absolute inset-0 z-30 bg-[#07030d]/90 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-6 text-center">
             <p className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Up next</p>
             <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight">
               Episode {nextEpisode.number}
@@ -901,7 +901,7 @@ const Watch: React.FC = () => {
               </button>
               <button
                 onClick={() => setAutoNextCountdown(null)}
-                className="bg-white/5 hover:bg-white/10 text-white font-black px-6 py-3 rounded-2xl border border-white/10 transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
+                className="bg-white/5 hover:bg-white/10 text-white font-black px-6 py-3 rounded-2xl border border-primary/20 transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
               >
                 Cancel
               </button>
@@ -911,7 +911,7 @@ const Watch: React.FC = () => {
       </div>
 
       {/* Player Control Strip */}
-      <div className="bg-card-dark/80 border border-white/10 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-4">
+      <div className="bg-card-dark/80 border border-primary/10 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-4 shadow-[0_10px_40px_-20px_rgba(168,85,247,0.35)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Sub/Dub + Quality */}
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
@@ -1066,7 +1066,7 @@ const Watch: React.FC = () => {
 
       {/* Inline Episode Selector */}
       {episodes.length > 0 && (
-        <section className="bg-card-dark/50 border border-white/5 rounded-2xl p-4 sm:p-6 space-y-4">
+        <section className="bg-card-dark/50 border border-primary/10 rounded-2xl p-4 sm:p-6 space-y-4 shadow-[0_10px_40px_-20px_rgba(168,85,247,0.25)]">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="material-symbols-outlined !text-xl text-primary shrink-0" aria-hidden="true">video_library</span>
@@ -1185,7 +1185,7 @@ const Watch: React.FC = () => {
 
       {/* Slide-over Episode Drawer */}
       <div
-        className={`fixed inset-0 z-[190] bg-black/70 backdrop-blur-sm transition-opacity duration-300 ${
+        className={`fixed inset-0 z-[190] bg-[#07030d]/80 backdrop-blur-sm transition-opacity duration-300 ${
           showSidebar ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
         onClick={closeSidebar}
@@ -1196,7 +1196,7 @@ const Watch: React.FC = () => {
         aria-modal="true"
         aria-label="Episodes"
         inert={!showSidebar}
-        className={`fixed right-0 top-0 h-full w-full sm:w-[400px] z-[200] bg-background-dark/98 backdrop-blur-3xl border-l border-white/10 transition-transform duration-500 p-5 sm:p-7 flex flex-col shadow-[-40px_0_100px_rgba(0,0,0,0.8)] ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}
+        className={`fixed right-0 top-0 h-full w-full sm:w-[400px] z-[200] bg-background-dark/98 backdrop-blur-3xl border-l border-primary/20 transition-transform duration-500 p-5 sm:p-7 flex flex-col shadow-[-40px_0_100px_rgba(0,0,0,0.8),-12px_0_50px_-20px_rgba(168,85,247,0.35)] ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}
       >
         <div className="flex items-center justify-between gap-3 mb-4">
           <div className="min-w-0">
