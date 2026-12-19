@@ -633,8 +633,11 @@ const Watch: React.FC = () => {
   // Keyboard shortcuts for desktop playback control
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Space on a focused control should activate it, not toggle playback.
+      if (e.key === ' ' && target?.closest?.('button, a[href], [role="button"], summary')) return;
       if (showSidebar) return;
       const video = videoRef.current;
       if (!video) return;
@@ -746,9 +749,9 @@ const Watch: React.FC = () => {
           <button
             onClick={() => (animeId ? navigate(`/info/${animeId}`) : navigate(-1))}
             aria-label="Back to anime details"
-            className="p-2.5 sm:p-3 bg-white/5 hover:bg-primary/20 rounded-xl sm:rounded-2xl border border-white/10 transition-all shrink-0"
+            className="p-2.5 sm:p-3 bg-white/5 hover:bg-primary/20 rounded-xl sm:rounded-2xl border border-white/10 transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
           >
-            <span className="material-symbols-outlined text-white !text-xl">arrow_back</span>
+            <span className="material-symbols-outlined text-white !text-xl" aria-hidden="true">arrow_back</span>
           </button>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -771,18 +774,23 @@ const Watch: React.FC = () => {
 
         <div className="flex items-center gap-2 shrink-0">
           <button
+            type="button"
             onClick={() => setTheaterWide(w => !w)}
             title={theaterWide ? 'Standard width' : 'Theater wide'}
-            className="hidden lg:flex items-center gap-1.5 px-3.5 py-2.5 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 text-slate-300 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all"
+            aria-pressed={theaterWide}
+            className="hidden lg:flex items-center gap-1.5 px-3.5 py-2.5 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 text-slate-300 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
           >
-            <span className="material-symbols-outlined !text-lg">{theaterWide ? 'close_fullscreen' : 'aspect_ratio'}</span>
+            <span className="material-symbols-outlined !text-lg" aria-hidden="true">{theaterWide ? 'close_fullscreen' : 'aspect_ratio'}</span>
             {theaterWide ? 'Standard' : 'Theater'}
           </button>
           <button
+            type="button"
             onClick={() => setShowSidebar(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 text-white text-[10px] font-black uppercase tracking-widest transition-all"
+            aria-haspopup="dialog"
+            aria-expanded={showSidebar}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 text-white text-[10px] font-black uppercase tracking-widest transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
           >
-            <span className="material-symbols-outlined !text-lg">grid_view</span>
+            <span className="material-symbols-outlined !text-lg" aria-hidden="true">grid_view</span>
             <span className="hidden sm:inline">Episodes</span>
           </button>
         </div>
@@ -791,12 +799,14 @@ const Watch: React.FC = () => {
       {/* Video Player Stage — native controls inside the site's purple/dark theme */}
       <div
         ref={playerContainerRef}
-        className="relative w-full aspect-video max-h-[75vh] bg-[#07030d] rounded-2xl md:rounded-3xl overflow-hidden border border-primary/20 shadow-[0_0_0_1px_rgba(168,85,247,0.12),0_25px_70px_-15px_rgba(0,0,0,0.9),0_0_60px_-18px_rgba(168,85,247,0.55)] flex items-center justify-center"
+        className="player-stage player-touch relative w-full aspect-video max-h-[75vh] bg-[#07030d] rounded-2xl md:rounded-3xl overflow-hidden border border-primary/20 shadow-[0_0_0_1px_rgba(168,85,247,0.12),0_25px_70px_-15px_rgba(0,0,0,0.9),0_0_60px_-18px_rgba(168,85,247,0.55)] flex items-center justify-center"
       >
         <video
           ref={videoRef}
           className="watch-video w-full h-full object-contain bg-transparent"
           controls
+          preload="metadata"
+          aria-label={currentEp?.title || `Episode ${episodeNumber}`}
           playsInline
           crossOrigin="anonymous"
           controlsList="nodownload"
@@ -822,8 +832,8 @@ const Watch: React.FC = () => {
         </video>
 
         {loading && (
-          <div className="absolute inset-0 bg-[#07030d]/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
-            <div className="animate-spin rounded-full h-12 w-12 sm:h-16 sm:w-16 border-4 border-white/10 border-t-primary shadow-[0_0_50px_rgba(168,85,247,0.35)]"></div>
+          <div role="status" className="absolute inset-0 bg-[#07030d]/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+            <div className="animate-spin rounded-full h-12 w-12 sm:h-16 sm:w-16 border-4 border-white/10 border-t-primary shadow-[0_0_50px_rgba(168,85,247,0.35)]" aria-hidden="true"></div>
             <p className="mt-5 text-[10px] sm:text-xs font-black uppercase tracking-[0.3em] text-slate-300 animate-pulse">
               Resolving Stream...
             </p>
@@ -837,23 +847,27 @@ const Watch: React.FC = () => {
 
         {!loading && error && (
           <div className="absolute inset-0 bg-[#07030d]/95 flex flex-col items-center justify-center p-6 text-center z-20">
-            <div className="size-16 sm:size-20 bg-red-500/10 rounded-full flex items-center justify-center mb-4 sm:mb-6 border border-red-500/20">
-              <span className="material-symbols-outlined text-red-500 text-3xl sm:text-4xl">sensors_off</span>
+            <div role="alert" className="flex flex-col items-center">
+              <div className="size-16 sm:size-20 bg-red-500/10 rounded-full flex items-center justify-center mb-4 sm:mb-6 border border-red-500/20">
+                <span className="material-symbols-outlined text-red-500 text-3xl sm:text-4xl" aria-hidden="true">sensors_off</span>
+              </div>
+              <h2 className="text-lg sm:text-2xl font-black text-white mb-2 uppercase tracking-tight">Playback Unavailable</h2>
+              <p className="text-slate-400 max-w-md mx-auto mb-6 text-xs sm:text-sm leading-relaxed">
+                {error}
+              </p>
             </div>
-            <h2 className="text-lg sm:text-2xl font-black text-white mb-2 uppercase tracking-tight">Playback Unavailable</h2>
-            <p className="text-slate-400 max-w-md mx-auto mb-6 text-xs sm:text-sm leading-relaxed">
-              {error}
-            </p>
             <div className="flex flex-wrap justify-center gap-3">
               <button
+                type="button"
                 onClick={() => loadStream()}
-                className="bg-primary text-white font-black px-6 sm:px-8 py-3 sm:py-3.5 rounded-2xl shadow-xl hover:bg-primary/90 transition-all uppercase tracking-[0.2em] text-[10px]"
+                className="bg-[#9333ea] text-white font-black px-6 sm:px-8 py-3 sm:py-3.5 rounded-2xl shadow-xl hover:bg-[#7e22ce] transition-all uppercase tracking-[0.2em] text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#07030d]"
               >
                 Retry
               </button>
               <button
+                type="button"
                 onClick={() => setLang(l => (l === 'sub' ? 'dub' : 'sub'))}
-                className="bg-white/5 hover:bg-white/10 text-white font-black px-6 sm:px-8 py-3 sm:py-3.5 rounded-2xl border border-white/10 uppercase tracking-[0.2em] text-[10px]"
+                className="bg-white/5 hover:bg-white/10 text-white font-black px-6 sm:px-8 py-3 sm:py-3.5 rounded-2xl border border-white/10 uppercase tracking-[0.2em] text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               >
                 Try {lang === 'sub' ? 'DUB' : 'SUB'}
               </button>
@@ -862,8 +876,8 @@ const Watch: React.FC = () => {
         )}
 
         {resumeNotice && (
-          <div className="absolute bottom-16 left-3 z-20 glass-effect border border-primary/25 rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none shadow-lg shadow-primary/10">
-            <span className="material-symbols-outlined !text-sm text-primary">history</span>
+          <div className="absolute bottom-28 sm:bottom-16 left-3 z-20 glass-effect border border-primary/25 rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none shadow-lg shadow-primary/10">
+            <span className="material-symbols-outlined !text-sm text-primary" aria-hidden="true">history</span>
             Resuming from {resumeNotice}
           </div>
         )}
@@ -872,15 +886,19 @@ const Watch: React.FC = () => {
           <button
             type="button"
             onClick={() => skipRange(skipPrompt)}
-            className="absolute bottom-16 right-3 z-20 glass-effect border border-primary/30 rounded-xl px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in shadow-lg shadow-primary/20"
+            className="absolute bottom-16 right-3 z-20 glass-effect border border-primary/30 rounded-xl min-h-11 sm:min-h-9 px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in shadow-lg shadow-primary/20"
           >
-            <span className="material-symbols-outlined !text-base text-primary">fast_forward</span>
+            <span className="material-symbols-outlined !text-base text-primary" aria-hidden="true">fast_forward</span>
             Skip {skipPrompt === 'intro' ? 'Intro' : 'Outro'}
           </button>
         )}
 
         {autoNextCountdown !== null && nextEpisode && (
           <div className="absolute inset-0 z-30 bg-[#07030d]/90 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <span className="sr-only" role="status">
+              Up next: Episode {nextEpisode.number}
+              {nextEpisode.title ? `, ${nextEpisode.title}` : ''}. Starting in {AUTO_NEXT_SECONDS} seconds.
+            </span>
             <p className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Up next</p>
             <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight">
               Episode {nextEpisode.number}
@@ -893,15 +911,17 @@ const Watch: React.FC = () => {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
               <button
+                type="button"
                 onClick={() => { setAutoNextCountdown(null); goToEpisode(nextEpisode); }}
-                className="bg-primary hover:bg-primary/90 text-white font-black px-6 py-3 rounded-2xl shadow-xl shadow-primary/30 transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em] flex items-center gap-1.5"
+                className="bg-[#9333ea] hover:bg-[#7e22ce] text-white font-black min-h-11 sm:min-h-9 px-6 py-3 rounded-2xl shadow-xl shadow-primary/30 transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em] flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#07030d]"
               >
-                <span className="material-symbols-outlined !text-base">play_arrow</span>
+                <span className="material-symbols-outlined !text-base" aria-hidden="true">play_arrow</span>
                 Play now
               </button>
               <button
+                type="button"
                 onClick={() => setAutoNextCountdown(null)}
-                className="bg-white/5 hover:bg-white/10 text-white font-black px-6 py-3 rounded-2xl border border-primary/20 transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
+                className="bg-white/5 hover:bg-white/10 text-white font-black min-h-11 sm:min-h-9 px-6 py-3 rounded-2xl border border-primary/20 transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               >
                 Cancel
               </button>
@@ -911,20 +931,22 @@ const Watch: React.FC = () => {
       </div>
 
       {/* Player Control Strip */}
-      <div className="bg-card-dark/80 border border-primary/10 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-4 shadow-[0_10px_40px_-20px_rgba(168,85,247,0.35)]">
+      <div className="player-touch bg-card-dark/80 border border-primary/10 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-4 shadow-[0_10px_40px_-20px_rgba(168,85,247,0.35)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Sub/Dub + Quality */}
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-            <div className="flex bg-white/5 rounded-xl border border-white/10 overflow-hidden">
+            <div role="group" aria-label="Audio language" className="flex bg-white/5 rounded-xl border border-white/10 overflow-hidden">
               {(['sub', 'dub'] as const).map(l => (
                 <button
                   key={l}
+                  type="button"
                   onClick={() => {
                     setActiveProvider('');
                     setLang(l);
                   }}
-                  className={`px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] transition-all ${
-                    lang === l ? 'bg-primary text-white' : 'text-slate-400 hover:text-white'
+                  aria-pressed={lang === l}
+                  className={`inline-flex items-center justify-center min-h-11 sm:min-h-9 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/90 ${
+                    lang === l ? 'bg-[#9333ea] text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   {l}
@@ -933,13 +955,13 @@ const Watch: React.FC = () => {
             </div>
 
             {qualities.length > 0 && (
-              <div className="flex items-center gap-1.5 bg-white/5 rounded-xl border border-white/10 px-2.5 py-1.5">
-                <span className="material-symbols-outlined !text-sm text-primary">hd</span>
+              <div className="flex items-center gap-1.5 bg-white/5 rounded-xl border border-white/10 px-2.5 min-h-11 sm:min-h-9">
+                <span className="material-symbols-outlined !text-sm text-primary" aria-hidden="true">hd</span>
                 <select
                   aria-label="Stream quality"
                   value={selectedQuality}
                   onChange={(e) => handleQualityChange(Number(e.target.value))}
-                  className="bg-transparent text-white text-[11px] font-black uppercase tracking-wider outline-none cursor-pointer"
+                  className="self-stretch bg-transparent text-white text-[11px] font-black uppercase tracking-wider cursor-pointer py-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                 >
                   <option value={-1} className="bg-card-dark text-white">Auto</option>
                   {qualities.map(q => (
@@ -952,15 +974,15 @@ const Watch: React.FC = () => {
             )}
 
             {(hlsSubTracks.length > 0 || (stream?.subtitles?.length || 0) > 0) && (
-              <div className="flex items-center gap-1.5 bg-white/5 rounded-xl border border-white/10 px-2.5 py-1.5 max-w-[220px]">
-                <span className={`material-symbols-outlined !text-sm text-primary ${subLoading ? 'animate-pulse' : ''}`}>
+              <div className="flex items-center gap-1.5 bg-white/5 rounded-xl border border-white/10 px-2.5 min-h-11 sm:min-h-9 max-w-[220px]">
+                <span className={`material-symbols-outlined !text-sm text-primary ${subLoading ? 'animate-pulse' : ''}`} aria-hidden="true">
                   closed_caption
                 </span>
                 <select
                   aria-label="Captions"
                   value={hlsSubTracks.length > 0 ? activeHlsSub : activeSubIndex}
                   onChange={(e) => handleSubtitleSelect(Number(e.target.value))}
-                  className="bg-transparent text-white text-[11px] font-black tracking-wide outline-none cursor-pointer truncate max-w-[165px]"
+                  className="self-stretch bg-transparent text-white text-[11px] font-black tracking-wide cursor-pointer truncate max-w-[165px] py-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                 >
                   <option value={-1} className="bg-card-dark text-white">Captions Off</option>
                   {hlsSubTracks.length > 0
@@ -983,9 +1005,9 @@ const Watch: React.FC = () => {
                 href={stream.download}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all"
+                className="flex items-center gap-1.5 min-h-11 sm:min-h-9 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               >
-                <span className="material-symbols-outlined !text-sm">download</span>
+                <span className="material-symbols-outlined !text-sm" aria-hidden="true">download</span>
                 Download
               </a>
             )}
@@ -994,35 +1016,38 @@ const Watch: React.FC = () => {
           {/* Prev / Next Episode + Auto Next */}
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
             <button
+              type="button"
               onClick={toggleAutoNext}
               aria-pressed={autoNext}
               title="Automatically continue to the next episode when this one finishes"
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${
+              className={`flex items-center gap-1.5 min-h-11 sm:min-h-9 px-3.5 py-2 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
                 autoNext
                   ? 'bg-primary/20 border-primary/40 text-white'
                   : 'bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
               }`}
             >
-              <span className={`material-symbols-outlined !text-base ${autoNext ? 'text-primary' : ''}`}>
+              <span className={`material-symbols-outlined !text-base ${autoNext ? 'text-primary' : ''}`} aria-hidden="true">
                 playlist_play
               </span>
               Auto Next {autoNext ? 'On' : 'Off'}
             </button>
             <button
+              type="button"
               onClick={() => prevEpisode && goToEpisode(prevEpisode)}
               disabled={!prevEpisode}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none border border-white/10 text-white text-[10px] font-black uppercase tracking-widest transition-all"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 min-h-11 sm:min-h-9 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none border border-white/10 text-white text-[10px] font-black uppercase tracking-widest transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
             >
-              <span className="material-symbols-outlined !text-base">skip_previous</span>
+              <span className="material-symbols-outlined !text-base" aria-hidden="true">skip_previous</span>
               Prev
             </button>
             <button
+              type="button"
               onClick={() => nextEpisode && goToEpisode(nextEpisode)}
               disabled={!nextEpisode}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary/20 hover:bg-primary border border-primary/40 disabled:opacity-35 disabled:pointer-events-none text-white text-[10px] font-black uppercase tracking-widest transition-all"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 min-h-11 sm:min-h-9 px-4 py-2 rounded-xl bg-primary/20 hover:bg-[#9333ea] border border-primary/40 hover:border-[#9333ea] disabled:opacity-35 disabled:pointer-events-none text-white text-[10px] font-black uppercase tracking-widest transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
             >
               Next
-              <span className="material-symbols-outlined !text-base">skip_next</span>
+              <span className="material-symbols-outlined !text-base" aria-hidden="true">skip_next</span>
             </button>
           </div>
         </div>
@@ -1030,8 +1055,8 @@ const Watch: React.FC = () => {
         {/* Server Switcher */}
         {servers.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 mr-1 flex items-center gap-1">
-              <span className="material-symbols-outlined !text-sm text-primary">dns</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mr-1 flex items-center gap-1">
+              <span className="material-symbols-outlined !text-sm text-primary" aria-hidden="true">dns</span>
               Servers:
             </span>
             {servers.map(srv => {
@@ -1040,8 +1065,10 @@ const Watch: React.FC = () => {
               return (
                 <button
                   key={key}
+                  type="button"
                   onClick={() => handleServerSwitch(srv)}
-                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all ${
+                  aria-pressed={isSelected}
+                  className={`min-h-11 sm:min-h-9 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
                     isSelected
                       ? 'bg-primary/20 border-primary text-primary'
                       : 'bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
@@ -1055,7 +1082,7 @@ const Watch: React.FC = () => {
         )}
 
         {/* Desktop Keyboard Shortcuts */}
-        <div className="hidden md:flex flex-wrap items-center gap-4 pt-2 border-t border-white/5 text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+        <div className="hidden md:flex flex-wrap items-center gap-4 pt-2 border-t border-white/5 text-[10px] text-slate-400 font-bold uppercase tracking-wider">
           <span><kbd className="px-1.5 py-0.5 bg-white/5 rounded border border-white/10 text-slate-300">Space</kbd> Play/Pause</span>
           <span><kbd className="px-1.5 py-0.5 bg-white/5 rounded border border-white/10 text-slate-300">← / →</kbd> ±10s</span>
           <span><kbd className="px-1.5 py-0.5 bg-white/5 rounded border border-white/10 text-slate-300">F</kbd> Fullscreen</span>

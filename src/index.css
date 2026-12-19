@@ -98,6 +98,29 @@ video::cue {
   }
 }
 
+/* ---------- Player stage: fullscreen frame + touch ---------- */
+.player-stage:fullscreen,
+.player-stage:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  border-radius: 0;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.player-touch button,
+.player-touch a,
+.player-touch select {
+  touch-action: manipulation;
+}
+
+/* .glass-effect owns box-shadow, so its focus ring is drawn as an outline. */
+.glass-effect:focus-visible {
+  outline: 2px solid #a855f7;
+  outline-offset: 2px;
+}
+
 /* No backdrop-filter support: fall back to a near-opaque dark surface. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-effect,
