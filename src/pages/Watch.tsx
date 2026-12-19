@@ -21,6 +21,14 @@ const AUTO_NEXT_SECONDS = 5;
 
 const EPISODES_PER_PAGE = 50;
 
+/** Episode title unless it's just a generic "Episode N" placeholder. */
+function episodeSubtitle(ep: { number: number; title?: string }): string | null {
+  const title = (ep.title || '').trim();
+  if (!title) return null;
+  if (new RegExp(`^(episode|ep\\.?)\\s*#?\\s*0*${ep.number}$`, 'i').test(title)) return null;
+  return title;
+}
+
 interface QualityOption {
   index: number;
   height: number;
@@ -64,6 +72,7 @@ const Watch: React.FC = () => {
   const [theaterWide, setTheaterWide] = useState(false);
   const [watchHistory, setWatchHistory] = useState<string[]>([]);
   const [epRangeIndex, setEpRangeIndex] = useState(0);
+  const [episodeQuery, setEpisodeQuery] = useState('');
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
   const [autoNext, setAutoNext] = useState<boolean>(() => getAutoNextPreference());
   const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
@@ -71,13 +80,10 @@ const Watch: React.FC = () => {
   const [aniSkip, setAniSkip] = useState<SkipTimes>({});
   const [videoDuration, setVideoDuration] = useState(0);
 
-  // Custom player chrome state
+  // Minimal custom player chrome state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
-  const [volume, setVolume] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isPip, setIsPip] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [controlsActivity, setControlsActivity] = useState(0);
   const [chromePinned, setChromePinned] = useState(false);
@@ -522,8 +528,14 @@ const Watch: React.FC = () => {
 
   const goToEpisode = useCallback((ep: { id: string }) => {
     setShowSidebar(false);
+    setEpisodeQuery('');
     navigate(`/watch/${encodeURIComponent(ep.id)}?animeId=${animeId}`);
   }, [animeId, navigate]);
+
+  const closeSidebar = useCallback(() => {
+    setShowSidebar(false);
+    setEpisodeQuery('');
+  }, []);
 
   // Reset per-episode overlays/countdown when the route switches episodes.
   useEffect(() => {
@@ -537,6 +549,7 @@ const Watch: React.FC = () => {
     setSeekFeedback(null);
     setIsBuffering(false);
     setControlsVisible(true);
+    setEpisodeQuery('');
     lastTapRef.current = null;
   }, [animeId, episodeId]);
 
@@ -688,27 +701,6 @@ const Watch: React.FC = () => {
     seekFeedbackTimerRef.current = window.setTimeout(() => setSeekFeedback(null), 650);
   }, []);
 
-  const toggleMute = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    const next = !video.muted;
-    video.muted = next;
-    if (!next && video.volume === 0) video.volume = 0.6;
-    setIsMuted(next);
-    wakeControls();
-  }, [wakeControls]);
-
-  const handleVolumeInput = (value: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const next = Math.min(1, Math.max(0, value));
-    video.volume = next;
-    video.muted = next === 0;
-    setVolume(next);
-    setIsMuted(next === 0);
-    wakeControls();
-  };
-
   const toggleFullscreen = useCallback(() => {
     const video = videoRef.current;
     const container = playerContainerRef.current;
@@ -720,23 +712,6 @@ const Watch: React.FC = () => {
       });
     } else {
       (video as any)?.webkitEnterFullscreen?.();
-    }
-    wakeControls();
-  }, [wakeControls]);
-
-  const pipSupported = typeof document !== 'undefined' && Boolean((document as any).pictureInPictureEnabled);
-
-  const togglePip = useCallback(async () => {
-    const video = videoRef.current;
-    if (!video) return;
-    try {
-      if ((document as any).pictureInPictureElement) {
-        await (document as any).exitPictureInPicture();
-      } else {
-        await (video as any).requestPictureInPicture();
-      }
-    } catch {
-      /* PiP can be blocked by the browser; ignore */
     }
     wakeControls();
   }, [wakeControls]);
@@ -825,18 +800,12 @@ const Watch: React.FC = () => {
       }
       setBufferedEnd(end);
     };
-    const onVolumeChange = () => {
-      setIsMuted(video.muted);
-      setVolume(video.volume);
-    };
     const onEmptied = () => {
       setCurrentTime(0);
       setBufferedEnd(0);
       setIsPlaying(false);
       setIsBuffering(false);
     };
-    const onEnterPip = () => setIsPip(true);
-    const onLeavePip = () => setIsPip(false);
 
     video.addEventListener('play', onPlay);
     video.addEventListener('playing', onPlaying);
@@ -849,10 +818,7 @@ const Watch: React.FC = () => {
     video.addEventListener('seeked', onSeeked);
     video.addEventListener('progress', onProgress);
     video.addEventListener('durationchange', onProgress);
-    video.addEventListener('volumechange', onVolumeChange);
     video.addEventListener('emptied', onEmptied);
-    video.addEventListener('enterpictureinpicture', onEnterPip);
-    video.addEventListener('leavepictureinpicture', onLeavePip);
 
     return () => {
       video.removeEventListener('play', onPlay);
@@ -866,10 +832,7 @@ const Watch: React.FC = () => {
       video.removeEventListener('seeked', onSeeked);
       video.removeEventListener('progress', onProgress);
       video.removeEventListener('durationchange', onProgress);
-      video.removeEventListener('volumechange', onVolumeChange);
       video.removeEventListener('emptied', onEmptied);
-      video.removeEventListener('enterpictureinpicture', onEnterPip);
-      video.removeEventListener('leavepictureinpicture', onLeavePip);
     };
   }, [wakeControls]);
 
@@ -884,6 +847,7 @@ const Watch: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (showSidebar) return;
       const video = videoRef.current;
       if (!video) return;
 
@@ -929,7 +893,7 @@ const Watch: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [nextEpisode, prevEpisode, goToEpisode, toggleFullscreen, wakeControls]);
+  }, [nextEpisode, prevEpisode, goToEpisode, toggleFullscreen, wakeControls, showSidebar]);
 
   const episodeRanges = useMemo(() => {
     if (episodes.length <= EPISODES_PER_PAGE) return [];
@@ -950,6 +914,43 @@ const Watch: React.FC = () => {
     const range = episodeRanges[epRangeIndex] || episodeRanges[0];
     return episodes.slice(range.start, range.end);
   }, [episodes, episodeRanges, epRangeIndex]);
+
+  const activeRange = episodeRanges[Math.min(epRangeIndex, Math.max(0, episodeRanges.length - 1))];
+  const currentRangeIdx = currentIndex >= 0 && episodeRanges.length > 0
+    ? Math.floor(currentIndex / EPISODES_PER_PAGE)
+    : -1;
+  const currentOutsideView = currentRangeIdx >= 0 && currentRangeIdx !== epRangeIndex;
+
+  // Drawer search spans all episodes (number or title); empty query shows the selected range.
+  const drawerMatches = useMemo(() => {
+    const q = episodeQuery.trim().toLowerCase();
+    if (!q) return visibleEpisodes;
+    const numMatch = q.match(/^(?:ep\.?\s*)?(\d+)$/i);
+    if (numMatch) {
+      const num = parseInt(numMatch[1], 10);
+      const exact = episodes.find(e => e.number === num);
+      if (exact) return [exact];
+    }
+    return episodes.filter(ep => {
+      const title = (ep.title || '').toLowerCase();
+      return title.includes(q) || String(ep.number).includes(q);
+    });
+  }, [episodeQuery, episodes, visibleEpisodes]);
+
+  // Drawer: lock body scroll and close on Escape.
+  useEffect(() => {
+    if (!showSidebar) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSidebar();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showSidebar, closeSidebar]);
 
   const titleText = typeof anime?.title === 'string' ? anime.title : anime?.title?.english || anime?.title?.romaji || 'Anime';
 
@@ -1064,20 +1065,18 @@ const Watch: React.FC = () => {
 
         {isBuffering && !loading && !error && autoNextCountdown === null && (
           <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-            <div className="size-14 rounded-full glass-effect border border-white/10 flex items-center justify-center">
-              <div className="animate-spin rounded-full h-8 w-8 border-[3px] border-white/15 border-t-primary"></div>
-            </div>
+            <div className="animate-spin rounded-full h-10 w-10 border-[3px] border-white/15 border-t-primary"></div>
           </div>
         )}
 
         {seekFeedback && !loading && !error && (
           <div
             key={seekFeedback.id}
-            className={`seek-feedback absolute top-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-center gap-1 px-4 py-3 rounded-2xl bg-black/45 backdrop-blur-sm border border-white/10 text-white ${
-              seekFeedback.dir === 'back' ? 'left-[14%] -translate-x-1/2' : 'right-[14%] translate-x-1/2'
+            className={`seek-feedback absolute top-1/2 -translate-y-1/2 z-20 pointer-events-none flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/50 backdrop-blur-sm text-white ${
+              seekFeedback.dir === 'back' ? 'left-[16%] -translate-x-1/2' : 'right-[16%] translate-x-1/2'
             }`}
           >
-            <span className="material-symbols-outlined !text-3xl">
+            <span className="material-symbols-outlined !text-xl">
               {seekFeedback.dir === 'back' ? 'replay_10' : 'forward_10'}
             </span>
             <span className="text-[10px] font-black uppercase tracking-widest">
@@ -1091,9 +1090,9 @@ const Watch: React.FC = () => {
             type="button"
             onClick={togglePlay}
             aria-label={isEnded ? 'Replay episode' : 'Play'}
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 size-16 sm:size-20 rounded-full glass-effect border border-white/20 flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-all shadow-[0_10px_40px_rgba(0,0,0,0.55)]"
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 size-14 sm:size-16 rounded-full bg-black/45 backdrop-blur-md border border-white/15 flex items-center justify-center text-white hover:bg-black/60 hover:scale-105 active:scale-95 transition-all"
           >
-            <span className="material-symbols-outlined !text-4xl sm:!text-5xl ml-0.5">
+            <span className="material-symbols-outlined !text-4xl sm:!text-[44px] ml-0.5">
               {isEnded ? 'replay' : 'play_arrow'}
             </span>
           </button>
@@ -1140,7 +1139,7 @@ const Watch: React.FC = () => {
         )}
 
         {resumeNotice && (
-          <div className="absolute bottom-28 left-3 z-20 glass-effect rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none">
+          <div className="absolute bottom-20 left-2 sm:left-4 z-20 glass-effect rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none">
             <span className="material-symbols-outlined !text-sm text-primary">history</span>
             Resuming from {resumeNotice}
           </div>
@@ -1150,14 +1149,14 @@ const Watch: React.FC = () => {
           <button
             type="button"
             onClick={() => skipRange(skipPrompt)}
-            className="absolute bottom-28 right-3 z-20 glass-effect border border-white/20 rounded-xl px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in"
+            className="absolute bottom-20 right-2 sm:right-4 z-20 glass-effect border border-white/20 rounded-xl px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in"
           >
             <span className="material-symbols-outlined !text-base">fast_forward</span>
             Skip {skipPrompt === 'intro' ? 'Intro' : 'Outro'}
           </button>
         )}
 
-        {/* Custom control dock */}
+        {/* Minimal control bar: play/pause · scrubber + time · fullscreen */}
         <div
           data-player-control
           onPointerEnter={(e) => {
@@ -1174,134 +1173,66 @@ const Watch: React.FC = () => {
           }}
           onBlur={() => setChromePinned(false)}
           className={`absolute inset-x-2 sm:inset-x-4 bottom-2 sm:bottom-3 z-20 transition-all duration-300 ${
-            showChrome ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
+            showChrome ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
           }`}
         >
-          <div className="glass-effect rounded-2xl border border-white/10 px-3 pt-2 pb-2 sm:px-4 shadow-[0_18px_50px_rgba(0,0,0,0.55)]">
-            {/* Scrubber row: buffered + skip-range markers + played + input */}
-            <div className="flex items-center gap-2 sm:gap-3">
-              <span className="w-10 sm:w-12 text-right text-[10px] sm:text-[11px] font-bold tabular-nums text-white/90 shrink-0">
-                {formatPlaybackTime(currentTime)}
+          <div className="flex items-center gap-2 sm:gap-3 rounded-2xl border border-white/10 bg-black/55 backdrop-blur-xl px-2 sm:px-3 py-2 shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={isPlaying ? 'Pause' : isEnded ? 'Replay episode' : 'Play'}
+              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              className="size-10 flex items-center justify-center rounded-xl text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
+            >
+              <span className="material-symbols-outlined !text-[26px]">
+                {isPlaying ? 'pause' : isEnded ? 'replay' : 'play_arrow'}
               </span>
-              <div className="relative flex-1 h-6 flex items-center">
-                <div className="relative w-full h-1.5 sm:h-2 rounded-full bg-white/15 overflow-hidden">
-                  <div className="absolute inset-y-0 left-0 bg-white/25" style={{ width: `${bufferedPct}%` }} />
-                  {skipSegments.map(seg => (
-                    <div
-                      key={seg.key}
-                      className="absolute inset-y-0 bg-primary/45"
-                      style={{ left: `${seg.left}%`, width: `${seg.width}%` }}
-                      title={seg.key === 'intro' ? 'Intro' : 'Outro'}
-                    />
-                  ))}
-                  <div className="absolute inset-y-0 left-0 bg-primary" style={{ width: `${playedPct}%` }} />
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={duration || 0}
-                  step={0.1}
-                  value={duration > 0 ? Math.min(currentTime, duration) : 0}
-                  onChange={(e) => handleScrub(Number(e.target.value))}
-                  disabled={duration <= 0}
-                  aria-label="Seek"
-                  aria-valuetext={`${formatPlaybackTime(currentTime)} of ${formatPlaybackTime(duration)}`}
-                  className="player-scrubber absolute inset-0"
-                />
+            </button>
+
+            <div className="relative flex-1 h-6 flex items-center">
+              <div className="relative w-full h-1 rounded-full bg-white/20 overflow-hidden">
+                <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${bufferedPct}%` }} />
+                {skipSegments.map(seg => (
+                  <div
+                    key={seg.key}
+                    className="absolute inset-y-0 bg-primary/50"
+                    style={{ left: `${seg.left}%`, width: `${seg.width}%` }}
+                    title={seg.key === 'intro' ? 'Intro' : 'Outro'}
+                  />
+                ))}
+                <div className="absolute inset-y-0 left-0 bg-primary" style={{ width: `${playedPct}%` }} />
               </div>
-              <span className="w-10 sm:w-12 text-[10px] sm:text-[11px] font-bold tabular-nums text-white/60 shrink-0">
-                {formatPlaybackTime(duration)}
-              </span>
+              <input
+                type="range"
+                min={0}
+                max={duration || 0}
+                step={0.1}
+                value={duration > 0 ? Math.min(currentTime, duration) : 0}
+                onChange={(e) => handleScrub(Number(e.target.value))}
+                disabled={duration <= 0}
+                aria-label="Seek"
+                aria-valuetext={`${formatPlaybackTime(currentTime)} of ${formatPlaybackTime(duration)}`}
+                className="player-scrubber absolute inset-0"
+              />
             </div>
 
-            {/* Buttons row */}
-            <div className="flex items-center justify-between gap-1 mt-1">
-              <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => seekBy(-10)}
-                  aria-label="Back 10 seconds"
-                  title="Back 10s (←)"
-                  className="size-10 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
-                >
-                  <span className="material-symbols-outlined !text-[22px]">replay_10</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  aria-label={isPlaying ? 'Pause' : isEnded ? 'Replay episode' : 'Play'}
-                  title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-                  className="size-11 sm:size-10 flex items-center justify-center rounded-xl bg-primary text-white shadow-lg shadow-primary/30 hover:bg-primary/90 active:scale-95 transition-all shrink-0"
-                >
-                  <span className="material-symbols-outlined !text-[24px]">
-                    {isPlaying ? 'pause' : isEnded ? 'replay' : 'play_arrow'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => seekBy(10)}
-                  aria-label="Forward 10 seconds"
-                  title="Forward 10s (→)"
-                  className="size-10 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
-                >
-                  <span className="material-symbols-outlined !text-[22px]">forward_10</span>
-                </button>
-                <span className="ml-1.5 hidden lg:inline text-[10px] font-black uppercase tracking-widest text-white/50 truncate max-w-[220px]">
-                  {currentEp?.title || `Episode ${episodeNumber}`}
-                </span>
-              </div>
+            <span className="text-[10px] sm:text-[11px] font-bold tabular-nums text-white/80 shrink-0 whitespace-nowrap">
+              {formatPlaybackTime(currentTime)}
+              <span className="text-white/40"> / {formatPlaybackTime(duration)}</span>
+            </span>
 
-              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
-                  aria-pressed={isMuted || volume === 0}
-                  title={isMuted || volume === 0 ? 'Unmute (M)' : 'Mute (M)'}
-                  className="size-10 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
-                >
-                  <span className="material-symbols-outlined !text-[22px]">
-                    {isMuted || volume === 0 ? 'volume_off' : volume < 0.5 ? 'volume_down' : 'volume_up'}
-                  </span>
-                </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={isMuted ? 0 : volume}
-                  onChange={(e) => handleVolumeInput(Number(e.target.value))}
-                  aria-label="Volume"
-                  className="hidden md:block w-20 h-1 accent-primary cursor-pointer"
-                />
-                {pipSupported && (
-                  <button
-                    type="button"
-                    onClick={togglePip}
-                    aria-label={isPip ? 'Exit picture-in-picture' : 'Picture-in-picture'}
-                    aria-pressed={isPip}
-                    title="Picture-in-picture"
-                    className={`size-10 hidden sm:flex items-center justify-center rounded-xl hover:bg-white/10 active:scale-95 transition-all ${
-                      isPip ? 'text-primary' : 'text-white/85 hover:text-white'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined !text-[22px]">picture_in_picture_alt</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                  aria-pressed={isFullscreen}
-                  title={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
-                  className="size-10 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
-                >
-                  <span className="material-symbols-outlined !text-[22px]">
-                    {isFullscreen ? 'fullscreen_exit' : 'fullscreen'}
-                  </span>
-                </button>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              aria-pressed={isFullscreen}
+              title={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
+              className="size-10 flex items-center justify-center rounded-xl text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
+            >
+              <span className="material-symbols-outlined !text-[22px]">
+                {isFullscreen ? 'fullscreen_exit' : 'fullscreen'}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -1493,49 +1424,114 @@ const Watch: React.FC = () => {
       {/* Inline Episode Selector */}
       {episodes.length > 0 && (
         <section className="bg-card-dark/50 border border-white/5 rounded-2xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base sm:text-lg font-black text-white uppercase tracking-tight">
-              Episodes <span className="text-slate-500 text-xs ml-1">({episodes.length})</span>
-            </h2>
-            {episodeRanges.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar max-w-full">
-                {episodeRanges.map((range, idx) => (
-                  <button
-                    key={range.label}
-                    onClick={() => setEpRangeIndex(idx)}
-                    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider whitespace-nowrap border transition-all ${
-                      epRangeIndex === idx
-                        ? 'bg-primary border-primary text-white'
-                        : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {range.label}
-                  </button>
-                ))}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="material-symbols-outlined !text-xl text-primary shrink-0" aria-hidden="true">video_library</span>
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-black text-white uppercase tracking-tight leading-tight">
+                  Episodes <span className="text-slate-500 text-xs ml-1">({episodes.length})</span>
+                </h2>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mt-0.5 truncate">
+                  {activeRange
+                    ? `Showing ${activeRange.label} · EP ${currentEp?.number ?? episodeNumber} of ${episodes.length}`
+                    : `EP ${currentEp?.number ?? episodeNumber} of ${episodes.length}`}
+                </p>
               </div>
+            </div>
+            {currentOutsideView && (
+              <button
+                type="button"
+                onClick={() => setEpRangeIndex(currentRangeIdx)}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary hover:text-white text-[10px] font-black uppercase tracking-widest transition-all active:scale-95"
+              >
+                <span className="material-symbols-outlined !text-sm" aria-hidden="true">my_location</span>
+                Jump to EP {episodeNumber}
+              </button>
             )}
           </div>
+
+          {episodeRanges.length > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setEpRangeIndex(i => Math.max(0, i - 1))}
+                disabled={epRangeIndex <= 0}
+                aria-label="Previous episode range"
+                className="size-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white disabled:opacity-30 disabled:pointer-events-none transition-all shrink-0"
+              >
+                <span className="material-symbols-outlined !text-lg">chevron_left</span>
+              </button>
+              <div className="relative flex-1 sm:flex-none sm:w-64">
+                <select
+                  aria-label="Episode range"
+                  value={Math.min(epRangeIndex, episodeRanges.length - 1)}
+                  onChange={(e) => setEpRangeIndex(Number(e.target.value))}
+                  className="w-full appearance-none bg-white/5 hover:bg-white/10 border border-white/10 focus:border-primary/60 rounded-xl pl-3 pr-9 py-2 text-[11px] font-black uppercase tracking-wider text-white outline-none cursor-pointer transition-colors"
+                >
+                  {episodeRanges.map((range, idx) => (
+                    <option key={range.label} value={idx} className="bg-card-dark text-white">
+                      Episodes {range.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="material-symbols-outlined !text-lg absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true">expand_more</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEpRangeIndex(i => Math.min(episodeRanges.length - 1, i + 1))}
+                disabled={epRangeIndex >= episodeRanges.length - 1}
+                aria-label="Next episode range"
+                className="size-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white disabled:opacity-30 disabled:pointer-events-none transition-all shrink-0"
+              >
+                <span className="material-symbols-outlined !text-lg">chevron_right</span>
+              </button>
+              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 ml-1 whitespace-nowrap">
+                {Math.min(epRangeIndex, episodeRanges.length - 1) + 1} / {episodeRanges.length}
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2 sm:gap-2.5">
             {visibleEpisodes.map(ep => {
               const isCurrent = ep.id === episodeId || ep.number === episodeNumber;
               const isWatched = watchHistory.includes(ep.id);
+              const subtitle = episodeSubtitle(ep);
               return (
                 <button
+                  type="button"
                   key={ep.id}
                   onClick={() => goToEpisode(ep)}
-                  title={ep.title || `Episode ${ep.number}`}
-                  className={`px-3 py-2.5 rounded-xl font-black text-xs transition-all border flex items-center justify-center gap-1.5 ${
+                  aria-current={isCurrent ? 'true' : undefined}
+                  aria-label={`Episode ${ep.number}${subtitle ? `: ${subtitle}` : ''}${isCurrent ? ' (now playing)' : isWatched ? ' (watched)' : ''}`}
+                  title={subtitle ? `EP ${ep.number} — ${subtitle}` : `Episode ${ep.number}`}
+                  className={`group relative text-left rounded-xl border px-2.5 sm:px-3 py-2.5 min-h-[54px] flex items-center gap-1.5 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
                     isCurrent
-                      ? 'bg-primary border-primary text-white shadow-lg shadow-primary/30'
+                      ? 'bg-gradient-to-br from-primary via-primary to-fuchsia-600 border-primary/60 text-white shadow-lg shadow-primary/30 ring-1 ring-white/25'
                       : isWatched
-                      ? 'bg-primary/10 border-primary/20 text-primary hover:bg-primary/20'
-                      : 'bg-white/5 border-white/5 text-slate-300 hover:bg-white/10 hover:border-white/20'
+                      ? 'bg-primary/[0.08] border-primary/25 text-slate-200 hover:bg-primary/15 hover:border-primary/50'
+                      : 'bg-white/[0.04] border-white/[0.07] text-slate-300 hover:bg-white/[0.09] hover:border-white/20 hover:text-white'
                   }`}
                 >
-                  <span>EP {ep.number}</span>
-                  {isWatched && !isCurrent && (
-                    <span className="material-symbols-outlined !text-xs">check</span>
+                  <div className="flex flex-col min-w-0 flex-1">
+                    <span className={`text-[11px] sm:text-xs font-black uppercase tracking-wider leading-tight ${
+                      isCurrent ? 'text-white' : isWatched ? 'text-primary' : 'text-slate-200 group-hover:text-white'
+                    }`}>
+                      EP {ep.number}
+                    </span>
+                    {subtitle && (
+                      <span className={`text-[10px] font-medium truncate leading-tight mt-1 ${
+                        isCurrent ? 'text-white/80' : 'text-slate-500 group-hover:text-slate-300'
+                      }`}>
+                        {subtitle}
+                      </span>
+                    )}
+                  </div>
+                  {isCurrent ? (
+                    <span className="material-symbols-outlined !text-base text-white shrink-0" aria-hidden="true">graphic_eq</span>
+                  ) : isWatched ? (
+                    <span className="material-symbols-outlined !text-base text-primary shrink-0" aria-hidden="true">check_circle</span>
+                  ) : (
+                    <span className="material-symbols-outlined !text-base text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" aria-hidden="true">play_arrow</span>
                   )}
                 </button>
               );
@@ -1545,30 +1541,162 @@ const Watch: React.FC = () => {
       )}
 
       {/* Slide-over Episode Drawer */}
-      <div className={`fixed right-0 top-0 h-full w-full sm:w-[380px] z-[200] bg-background-dark/98 backdrop-blur-3xl border-l border-white/10 transition-transform duration-500 p-6 sm:p-8 flex flex-col shadow-[-40px_0_100px_rgba(0,0,0,0.8)] ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}>
-        <div className="flex items-center justify-between mb-6">
-          <h3 className="text-xl font-black text-white tracking-tighter uppercase">Episodes</h3>
-          <button onClick={() => setShowSidebar(false)} aria-label="Close episodes" className="size-10 flex items-center justify-center bg-white/5 rounded-xl border border-white/10 text-slate-400 hover:text-white transition-all"><span className="material-symbols-outlined">close</span></button>
+      <div
+        className={`fixed inset-0 z-[190] bg-black/70 backdrop-blur-sm transition-opacity duration-300 ${
+          showSidebar ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+        onClick={closeSidebar}
+        aria-hidden="true"
+      />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Episodes"
+        inert={!showSidebar}
+        className={`fixed right-0 top-0 h-full w-full sm:w-[400px] z-[200] bg-background-dark/98 backdrop-blur-3xl border-l border-white/10 transition-transform duration-500 p-5 sm:p-7 flex flex-col shadow-[-40px_0_100px_rgba(0,0,0,0.8)] ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}
+      >
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="min-w-0">
+            <h3 className="text-xl font-black text-white tracking-tighter uppercase">Episodes</h3>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mt-0.5 truncate">
+              {episodeQuery.trim()
+                ? `${drawerMatches.length} match${drawerMatches.length === 1 ? '' : 'es'}`
+                : activeRange
+                ? `Showing ${activeRange.label} · ${episodes.length} total`
+                : `${episodes.length} episode${episodes.length === 1 ? '' : 's'}`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={closeSidebar}
+            aria-label="Close episodes"
+            className="size-10 flex items-center justify-center bg-white/5 rounded-xl border border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-all shrink-0"
+          >
+            <span className="material-symbols-outlined">close</span>
+          </button>
         </div>
-        <div className="flex-1 overflow-y-auto hide-scrollbar space-y-2.5">
-          {visibleEpisodes.map(ep => {
+
+        <div className="relative mb-3">
+          <span className="material-symbols-outlined !text-lg absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" aria-hidden="true">search</span>
+          <input
+            type="text"
+            inputMode="search"
+            value={episodeQuery}
+            onChange={(e) => setEpisodeQuery(e.target.value)}
+            placeholder="Search episode number or title…"
+            aria-label="Search episodes"
+            className="glass-input w-full bg-white/5 border border-white/10 rounded-xl pl-10 pr-9 py-2.5 text-xs font-bold text-white placeholder:text-slate-500 placeholder:font-medium outline-none"
+          />
+          {episodeQuery && (
+            <button
+              type="button"
+              onClick={() => setEpisodeQuery('')}
+              aria-label="Clear episode search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 size-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-all"
+            >
+              <span className="material-symbols-outlined !text-base">close</span>
+            </button>
+          )}
+        </div>
+
+        {episodeRanges.length > 1 && !episodeQuery.trim() && (
+          <div className="flex items-center gap-2 mb-3">
+            <button
+              type="button"
+              onClick={() => setEpRangeIndex(i => Math.max(0, i - 1))}
+              disabled={epRangeIndex <= 0}
+              aria-label="Previous episode range"
+              className="size-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white disabled:opacity-30 disabled:pointer-events-none transition-all shrink-0"
+            >
+              <span className="material-symbols-outlined !text-lg">chevron_left</span>
+            </button>
+            <div className="relative flex-1">
+              <select
+                aria-label="Episode range"
+                value={Math.min(epRangeIndex, episodeRanges.length - 1)}
+                onChange={(e) => setEpRangeIndex(Number(e.target.value))}
+                className="w-full appearance-none bg-white/5 hover:bg-white/10 border border-white/10 focus:border-primary/60 rounded-xl pl-3 pr-9 py-2 text-[11px] font-black uppercase tracking-wider text-white outline-none cursor-pointer"
+              >
+                {episodeRanges.map((range, idx) => (
+                  <option key={range.label} value={idx} className="bg-card-dark text-white">
+                    Episodes {range.label}
+                  </option>
+                ))}
+              </select>
+              <span className="material-symbols-outlined !text-lg absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true">expand_more</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEpRangeIndex(i => Math.min(episodeRanges.length - 1, i + 1))}
+              disabled={epRangeIndex >= episodeRanges.length - 1}
+              aria-label="Next episode range"
+              className="size-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white disabled:opacity-30 disabled:pointer-events-none transition-all shrink-0"
+            >
+              <span className="material-symbols-outlined !text-lg">chevron_right</span>
+            </button>
+          </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto hide-scrollbar space-y-2 -mx-1 px-1 pb-2">
+          {drawerMatches.slice(0, 80).map(ep => {
             const isCurrent = ep.id === episodeId || ep.number === episodeNumber;
+            const isWatched = watchHistory.includes(ep.id);
+            const subtitle = episodeSubtitle(ep);
             return (
               <button
+                type="button"
                 key={ep.id}
                 onClick={() => goToEpisode(ep)}
-                className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all border ${isCurrent ? 'bg-primary border-primary text-white shadow-xl' : 'bg-white/5 border-white/5 text-slate-400 hover:bg-white/10 hover:border-white/20'}`}
+                aria-current={isCurrent ? 'true' : undefined}
+                className={`group w-full flex items-center gap-3.5 p-3.5 rounded-2xl transition-all border text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
+                  isCurrent
+                    ? 'bg-gradient-to-r from-primary to-fuchsia-600 border-primary/60 text-white shadow-xl shadow-primary/25'
+                    : isWatched
+                    ? 'bg-primary/[0.08] border-primary/25 text-slate-200 hover:bg-primary/15 hover:border-primary/45'
+                    : 'bg-white/[0.04] border-white/[0.06] text-slate-300 hover:bg-white/[0.09] hover:border-white/20 hover:text-white'
+                }`}
               >
-                <div className={`size-8 rounded-lg flex items-center justify-center font-black shrink-0 ${isCurrent ? 'bg-white/20' : 'bg-white/10'}`}>{ep.number}</div>
-                <p className="font-black text-xs text-left line-clamp-1 flex-1 uppercase tracking-tight">{ep.title || `Episode ${ep.number}`}</p>
+                <div className={`size-9 rounded-xl flex items-center justify-center text-[11px] font-black shrink-0 ${
+                  isCurrent ? 'bg-white/20 text-white' : isWatched ? 'bg-primary/20 text-primary' : 'bg-white/10 text-slate-300'
+                }`}>
+                  {ep.number}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-black text-xs truncate">{subtitle || `Episode ${ep.number}`}</p>
+                  <p className={`text-[10px] font-bold uppercase tracking-widest mt-0.5 ${
+                    isCurrent ? 'text-white/80' : isWatched ? 'text-primary/80' : 'text-slate-500'
+                  }`}>
+                    {isCurrent ? 'Now playing' : isWatched ? 'Watched' : 'Not watched'}
+                  </p>
+                </div>
+                {isCurrent ? (
+                  <span className="material-symbols-outlined !text-base text-white shrink-0" aria-hidden="true">graphic_eq</span>
+                ) : isWatched ? (
+                  <span className="material-symbols-outlined !text-base text-primary shrink-0" aria-hidden="true">check_circle</span>
+                ) : (
+                  <span className="material-symbols-outlined !text-base text-slate-500 group-hover:text-white transition-colors shrink-0" aria-hidden="true">play_arrow</span>
+                )}
               </button>
             );
           })}
+          {episodeQuery.trim() && drawerMatches.length > 80 && (
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 text-center py-2">
+              Showing first 80 of {drawerMatches.length} matches — refine your search
+            </p>
+          )}
+          {episodeQuery.trim() && drawerMatches.length === 0 && (
+            <div className="text-center py-10 space-y-2">
+              <span className="material-symbols-outlined !text-3xl text-slate-600" aria-hidden="true">search_off</span>
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+                No episodes match “{episodeQuery.trim()}”
+              </p>
+            </div>
+          )}
           {!episodes.length && (
             <p className="text-slate-600 text-[10px] font-black uppercase tracking-widest text-center py-8">Episode list unavailable</p>
           )}
         </div>
-      </div>
+      </aside>
     </div>
   );
 };
