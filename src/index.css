@@ -71,77 +71,7 @@ video::cue {
     0 0 0 2px #a855f7;
 }
 
-/* ---------- Custom player chrome ---------- */
-
-/* Borderless scrubber laid over the custom track (played/buffered/markers). */
-.player-scrubber {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  background: transparent;
-  cursor: pointer;
-  outline: none;
-  touch-action: none;
-}
-.player-scrubber::-webkit-slider-runnable-track {
-  height: 100%;
-  background: transparent;
-}
-.player-scrubber::-moz-range-track {
-  height: 100%;
-  background: transparent;
-}
-.player-scrubber::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #ffffff;
-  border: 2px solid #a855f7;
-  box-shadow: 0 0 12px rgba(168, 85, 247, 0.7);
-  transition: transform 0.15s ease;
-}
-.player-scrubber::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #ffffff;
-  border: 2px solid #a855f7;
-  box-shadow: 0 0 12px rgba(168, 85, 247, 0.7);
-}
-/* Enlarged thumb lane on touch devices for easier scrubbing. */
-@media (pointer: coarse) {
-  .player-scrubber::-webkit-slider-thumb {
-    width: 18px;
-    height: 18px;
-  }
-}
-.player-scrubber:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.55), 0 0 12px rgba(168, 85, 247, 0.7);
-}
-.player-scrubber:active::-webkit-slider-thumb {
-  transform: scale(1.25);
-}
-
-/* Fullscreen: the stage fills the screen and keeps its aspect black canvas. */
-.player-stage:fullscreen {
-  width: 100vw;
-  height: 100vh;
-  max-height: none;
-  border-radius: 0;
-  border-color: transparent;
-}
-.player-stage:-webkit-full-screen {
-  width: 100vw;
-  height: 100vh;
-  max-height: none;
-  border-radius: 0;
-  border-color: transparent;
-}
-
+/* ---------- Player overlay fade ---------- */
 @keyframes player-fade-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
@@ -150,18 +80,8 @@ video::cue {
   animation: player-fade-in 0.2s ease-out both;
 }
 
-@keyframes seek-pop {
-  0% { opacity: 0; transform: scale(0.85); }
-  25% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1.08); }
-}
-.seek-feedback {
-  animation: seek-pop 0.65s ease-out forwards;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-in,
-  .seek-feedback {
+  .animate-fade-in {
     animation: none;
   }
 }
