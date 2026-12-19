@@ -19,6 +19,8 @@ export interface Anime {
   };
   /** AniList popularity (higher = more popular). Search results only. */
   popularity?: number;
+  /** MyAnimeList id (from AniList), used for AniSkip intro/outro timings. */
+  malId?: number;
 }
 
 export interface Episode {

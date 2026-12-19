@@ -116,6 +116,7 @@ function mapAnirakuToAnime(data: AnirakuAnimeRecord, episodes: AnirakuEpisode[] 
     type: data.format || 'TV',
     episodes: mappedEpisodes,
     totalEpisodes: mappedEpisodes.length,
+    malId: typeof data.idMal === 'number' && data.idMal > 0 ? data.idMal : undefined,
     trailer: normalizeTrailer(data.trailer),
   };
 }
@@ -141,6 +142,7 @@ function mapAnirakuSearchToAnime(data: AnirakuAnimeRecord): Anime {
     type: data.format || 'TV',
     totalEpisodes: data.episodes ?? undefined,
     popularity: data.popularity ?? undefined,
+    malId: typeof data.idMal === 'number' && data.idMal > 0 ? data.idMal : undefined,
     trailer: normalizeTrailer(data.trailer),
   };
 }
@@ -240,6 +242,7 @@ const ANILIST_MEDIA_QUERY = `
       seasonYear
       coverImage { extraLarge large }
       bannerImage
+      idMal
       trailer { id site thumbnail }
     }
   }
@@ -264,29 +267,47 @@ function mapAnilistMediaToAnime(media: any): Anime {
     type: media.format || 'TV',
     episodes: [],
     totalEpisodes: 0,
+    malId: typeof media.idMal === 'number' && media.idMal > 0 ? media.idMal : undefined,
     trailer: normalizeTrailer(media.trailer),
   };
 }
 
-const ANILIST_TRAILER_QUERY = `
+const ANILIST_EXTRAS_QUERY = `
   query ($id: Int) {
     Media(id: $id, type: ANIME) {
+      idMal
       trailer { id site thumbnail }
     }
   }
 `;
 
-async function fetchAnilistTrailer(id: string | number): Promise<Anime['trailer']> {
+interface AnilistExtras {
+  trailer?: Anime['trailer'];
+  malId?: number;
+}
+
+// Aniraku's payload is AniList-shaped but omits `idMal` (verified live), so
+// fetch the trailer + MAL id directly from AniList in parallel with details.
+async function fetchAnilistExtras(id: string | number): Promise<AnilistExtras> {
   const mediaId = parseInt(String(id), 10);
-  if (!Number.isFinite(mediaId)) return undefined;
-  const res = await fetch(ANILIST_GRAPHQL_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ query: ANILIST_TRAILER_QUERY, variables: { id: mediaId } }),
-  });
-  if (!res.ok) return undefined;
-  const json = await res.json();
-  return normalizeTrailer(json?.data?.Media?.trailer);
+  if (!Number.isFinite(mediaId)) return {};
+  try {
+    const res = await fetch(ANILIST_GRAPHQL_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ query: ANILIST_EXTRAS_QUERY, variables: { id: mediaId } }),
+    });
+    if (!res.ok) return {};
+    const json = await res.json();
+    const media = json?.data?.Media;
+    if (!media) return {};
+    return {
+      trailer: normalizeTrailer(media.trailer),
+      malId: typeof media.idMal === 'number' && media.idMal > 0 ? media.idMal : undefined,
+    };
+  } catch {
+    return {};
+  }
 }
 
 async function fetchAnilistInfoFallback(id: string | number): Promise<Anime> {
@@ -326,10 +347,10 @@ export const anirakuService = {
         return cached.data;
       }
 
-      const [animeRes, episodesRes, trailerRes] = await Promise.allSettled([
+      const [animeRes, episodesRes, extrasRes] = await Promise.allSettled([
         fetchJson(`${API_CONFIG.aniraku}/anime/${id}`),
         fetchJson(`${API_CONFIG.aniraku}/anime/${id}/episodes`),
-        fetchAnilistTrailer(id),
+        fetchAnilistExtras(id),
       ]);
 
       if (animeRes.status === 'rejected') {
@@ -338,8 +359,10 @@ export const anirakuService = {
 
       const episodes = episodesRes.status === 'fulfilled' ? (episodesRes.value.episodes || []) : [];
       const result = mapAnirakuToAnime(animeRes.value, episodes);
-      if (!result.trailer && trailerRes.status === 'fulfilled' && trailerRes.value) {
-        result.trailer = trailerRes.value;
+      if (extrasRes.status === 'fulfilled') {
+        const extras = extrasRes.value;
+        if (!result.trailer && extras.trailer) result.trailer = extras.trailer;
+        if (extras.malId) result.malId = extras.malId;
       }
       if (episodesRes.status === 'fulfilled' && episodes.length > 0) {
         cache.set(cacheKey, { data: result, timestamp: Date.now() });

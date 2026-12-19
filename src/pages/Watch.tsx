@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import Hls from 'hls.js';
 import { anirakuService } from '../services/anirakuService';
+import { fetchSkipTimes, SkipTimes } from '../services/skipTimes';
 import { Anime, EpisodeServer, StreamData } from '../types';
 import { API_CONFIG, ANIRAKU_PROXY_BASE } from '../config/api';
 import { readJSON, writeJSON } from '../utils/storage';
@@ -66,6 +67,8 @@ const Watch: React.FC = () => {
   const [autoNext, setAutoNext] = useState<boolean>(() => getAutoNextPreference());
   const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
   const [skipPrompt, setSkipPrompt] = useState<'intro' | 'outro' | null>(null);
+  const [aniSkip, setAniSkip] = useState<SkipTimes>({});
+  const [videoDuration, setVideoDuration] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
@@ -143,7 +146,12 @@ const Watch: React.FC = () => {
       persist();
     };
 
+    const onDurationChange = () => {
+      if (Number.isFinite(video.duration) && video.duration > 0) setVideoDuration(video.duration);
+    };
+
     const onLoadedMetadata = () => {
+      onDurationChange();
       if (resumed) return;
       resumed = true;
       const saved = getProgress(animeId);
@@ -169,6 +177,7 @@ const Watch: React.FC = () => {
     video.addEventListener('pause', onPause);
     video.addEventListener('ended', onEnded);
     video.addEventListener('loadedmetadata', onLoadedMetadata);
+    video.addEventListener('durationchange', onDurationChange);
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
@@ -179,6 +188,7 @@ const Watch: React.FC = () => {
       video.removeEventListener('pause', onPause);
       video.removeEventListener('ended', onEnded);
       video.removeEventListener('loadedmetadata', onLoadedMetadata);
+      video.removeEventListener('durationchange', onDurationChange);
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
@@ -501,7 +511,27 @@ const Watch: React.FC = () => {
     setAutoNextCountdown(null);
     setResumeNotice(null);
     setSkipPrompt(null);
+    setAniSkip({});
+    setVideoDuration(0);
   }, [animeId, episodeId]);
+
+  // Aniraku's stream payload carries no intro/outro ranges (verified live), so
+  // resolve skip times from AniSkip once the video's length is known.
+  const episodeLength = Math.round(videoDuration);
+  useEffect(() => {
+    if (!anime?.malId || !episodeNumber || episodeLength <= 0) return;
+    const controller = new AbortController();
+    let active = true;
+    fetchSkipTimes(anime.malId, episodeNumber, episodeLength, controller.signal)
+      .then(times => { if (active) setAniSkip(times); })
+      .catch(err => {
+        if (active && err?.name !== 'AbortError') setAniSkip({});
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [anime?.malId, episodeNumber, episodeLength]);
 
   // Auto-advance: when the video ends and Auto Next is on, start a short
   // cancelable countdown to the next episode instead of stopping dead.
@@ -540,18 +570,27 @@ const Watch: React.FC = () => {
     if (!next) setAutoNextCountdown(null);
   };
 
+  // Skip ranges: prefer whatever the stream provider supplied, otherwise use
+  // the AniSkip timings resolved above.
+  const skipRanges = useMemo(
+    () => ({
+      intro: stream?.intro ?? aniSkip.intro,
+      outro: stream?.outro ?? aniSkip.outro,
+    }),
+    [stream?.intro, stream?.outro, aniSkip]
+  );
+
   // Offer a clickable "Skip Intro/Outro" prompt while playback is inside a
-  // range the provider supplied. The user decides — nothing seeks by itself.
+  // known range. The user decides — nothing seeks by itself.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    const ranges = { intro: stream?.intro, outro: stream?.outro };
-    if (loading || (!ranges.intro && !ranges.outro)) {
+    if (loading || (!skipRanges.intro && !skipRanges.outro)) {
       setSkipPrompt(null);
       return;
     }
     const update = () => {
-      setSkipPrompt(video.ended ? null : getActiveSkipRange(video.currentTime, ranges));
+      setSkipPrompt(video.ended ? null : getActiveSkipRange(video.currentTime, skipRanges));
     };
     update();
     video.addEventListener('timeupdate', update);
@@ -564,11 +603,11 @@ const Watch: React.FC = () => {
       video.removeEventListener('seeked', update);
       video.removeEventListener('ended', update);
     };
-  }, [loading, stream?.intro, stream?.outro, episodeId]);
+  }, [loading, skipRanges, episodeId]);
 
   const skipRange = (kind: 'intro' | 'outro') => {
     const video = videoRef.current;
-    const range = kind === 'intro' ? stream?.intro : stream?.outro;
+    const range = kind === 'intro' ? skipRanges.intro : skipRanges.outro;
     if (!video || !range) return;
     video.currentTime = range.end;
     setSkipPrompt(null);
