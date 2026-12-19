@@ -2,6 +2,7 @@ import { Anime, SearchResult, SearchOptions, Episode, StreamData, EpisodeServer 
 import { API_CONFIG, BACKEND_URL, ANIRAKU_PROXY_BASE, ANILIST_GRAPHQL_URL, requireBackend } from '../config/api';
 import { normalizeSubtitleLang } from '../utils/subtitles';
 import { normalizeQuery, rankSearchResults } from '../utils/search';
+import { normalizeSkipRange } from '../utils/playback';
 
 interface AnirakuAnimeRecord {
   id: number;
@@ -602,6 +603,10 @@ export const anirakuService = {
       sources: mapStreamSources(data.sources, headers),
       download: resolveAnirakuMediaUrl(data.downloads?.[0]?.url || ''),
       subtitles: mapStreamSubtitles(data.sources?.[0]?.subtitles),
+      // Optional skip timings (seconds) from the provider; omitted when the
+      // provider doesn't supply valid ranges.
+      intro: normalizeSkipRange(data.intro),
+      outro: normalizeSkipRange(data.outro),
     };
   },
 

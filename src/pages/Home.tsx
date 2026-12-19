@@ -5,6 +5,7 @@ import { Anime } from '../types';
 import AnimeCard from '../components/AnimeCard';
 import { Link } from 'react-router-dom';
 import { readJSON, writeJSON } from '../utils/storage';
+import { getProgress, formatPlaybackTime, progressRatio, isNearlyFinished } from '../utils/playback';
 
 interface HomeProps {
   showToast: (msg: string) => void;
@@ -73,11 +74,22 @@ const Home: React.FC<HomeProps> = () => {
           .map((res: any) => {
             const anime = res.value;
             const eps = history[anime.id] || [];
-            const lastEpId = eps[eps.length - 1];
+            // Prefer the player's saved position (knows the exact episode and
+            // stop timestamp); fall back to the last episode in history.
+            const saved = getProgress(anime.id);
+            const lastEpId = saved?.episodeId || eps[eps.length - 1];
             const lastEp = anime.episodes?.find((e: any) => e.id === lastEpId);
             const totalEps = anime.episodes?.length || 0;
-            const progressPercent = totalEps > 0 ? Math.min(100, Math.round((eps.length / totalEps) * 100)) : null;
-            return { ...anime, lastEp, progressPercent };
+            const episodePercent = totalEps > 0 ? Math.min(100, Math.round((eps.length / totalEps) * 100)) : null;
+            // Time-based percentage when the player recorded a duration.
+            const timePercent = saved && saved.duration > 0 ? Math.round(progressRatio(saved) * 100) : null;
+            return {
+              ...anime,
+              lastEp,
+              progressPercent: timePercent ?? episodePercent,
+              lastPlayback: saved,
+              lastPlaybackFinished: isNearlyFinished(saved),
+            };
           });
         setContinueWatching(watchedData);
       }
@@ -204,7 +216,23 @@ const Home: React.FC<HomeProps> = () => {
                   </div>
                   <div className="p-3 md:p-4">
                     <h4 className="text-white font-black truncate text-xs md:text-sm">{typeof anime.title === 'string' ? anime.title : anime.title.english || anime.title.romaji}</h4>
-                    <p className="text-[10px] font-bold text-slate-500 mt-1 uppercase tracking-widest">Episode {anime.lastEp?.number || '?'}</p>
+                    <div className="flex items-center justify-between gap-2 mt-1">
+                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest truncate">
+                        Episode {anime.lastEp?.number || '?'}
+                        {anime.lastPlayback && anime.lastPlayback.duration > 0 && (
+                          <> · {formatPlaybackTime(anime.lastPlayback.position)} / {formatPlaybackTime(anime.lastPlayback.duration)}</>
+                        )}
+                      </p>
+                      {anime.lastPlaybackFinished ? (
+                        <span className="text-[9px] font-black uppercase tracking-widest text-green-400 bg-green-500/10 border border-green-500/20 px-1.5 py-0.5 rounded shrink-0">
+                          Watched
+                        </span>
+                      ) : anime.lastPlayback && (
+                        <span className="text-[9px] font-black uppercase tracking-widest text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded shrink-0">
+                          Resume
+                        </span>
+                      )}
+                    </div>
                   </div>
                   {anime.progressPercent != null && (
                     <div className="absolute bottom-0 left-0 h-1 bg-primary transition-all duration-700" style={{ width: `${anime.progressPercent}%` }}></div>

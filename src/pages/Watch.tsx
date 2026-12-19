@@ -6,6 +6,16 @@ import { Anime, EpisodeServer, StreamData } from '../types';
 import { API_CONFIG, ANIRAKU_PROXY_BASE } from '../config/api';
 import { readJSON, writeJSON } from '../utils/storage';
 import { convertSubtitleToWebVTT, pickDefaultSubtitleIndex } from '../utils/subtitles';
+import {
+  getProgress,
+  saveProgress,
+  formatPlaybackTime,
+  getAutoNextPreference,
+  setAutoNextPreference,
+  getActiveSkipRange,
+} from '../utils/playback';
+
+const AUTO_NEXT_SECONDS = 5;
 
 const EPISODES_PER_PAGE = 50;
 
@@ -52,6 +62,10 @@ const Watch: React.FC = () => {
   const [theaterWide, setTheaterWide] = useState(false);
   const [watchHistory, setWatchHistory] = useState<string[]>([]);
   const [epRangeIndex, setEpRangeIndex] = useState(0);
+  const [resumeNotice, setResumeNotice] = useState<string | null>(null);
+  const [autoNext, setAutoNext] = useState<boolean>(() => getAutoNextPreference());
+  const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
+  const [skipPrompt, setSkipPrompt] = useState<'intro' | 'outro' | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
@@ -101,6 +115,73 @@ const Watch: React.FC = () => {
     const historyOrder = readJSON<string[]>('anime_history_order', []).filter(id => id !== animeIdKey);
     historyOrder.unshift(animeIdKey);
     writeJSON('anime_history_order', historyOrder);
+  }, [animeId, episodeId]);
+
+  // Persist the playback position (throttled) and resume from it on load, so
+  // Continue Watching can show where the user stopped and playback continues
+  // from that timestamp. StrictMode-safe: listeners are fully removed.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !animeId || !episodeId) return;
+
+    let resumed = false;
+    let lastSavedAt = 0;
+    let noticeTimer: number | undefined;
+
+    const persist = (positionOverride?: number) => {
+      const duration = video.duration;
+      const position = positionOverride ?? video.currentTime;
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      if (!Number.isFinite(position) || position < 3) return;
+      saveProgress(animeId, { episodeId, position, duration, updatedAt: Date.now() });
+    };
+
+    const onTimeUpdate = () => {
+      const now = Date.now();
+      if (now - lastSavedAt < 5000) return;
+      lastSavedAt = now;
+      persist();
+    };
+
+    const onLoadedMetadata = () => {
+      if (resumed) return;
+      resumed = true;
+      const saved = getProgress(animeId);
+      if (!saved || saved.episodeId !== episodeId) return;
+      const duration = video.duration;
+      // Skip resume for finished episodes (rewatch from the start) or when
+      // the saved spot is within the intro.
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      if (saved.position <= 5 || saved.position >= duration - 30) return;
+      video.currentTime = saved.position;
+      setResumeNotice(formatPlaybackTime(saved.position));
+      noticeTimer = window.setTimeout(() => setResumeNotice(null), 4000);
+    };
+
+    const onPause = () => persist();
+    const onEnded = () => persist(video.duration);
+    const onPageHide = () => persist();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') persist();
+    };
+
+    video.addEventListener('timeupdate', onTimeUpdate);
+    video.addEventListener('pause', onPause);
+    video.addEventListener('ended', onEnded);
+    video.addEventListener('loadedmetadata', onLoadedMetadata);
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      if (noticeTimer) window.clearTimeout(noticeTimer);
+      persist();
+      video.removeEventListener('timeupdate', onTimeUpdate);
+      video.removeEventListener('pause', onPause);
+      video.removeEventListener('ended', onEnded);
+      video.removeEventListener('loadedmetadata', onLoadedMetadata);
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, [animeId, episodeId]);
 
   // Resolve the actual video stream + available servers for the current episode
@@ -386,12 +467,15 @@ const Watch: React.FC = () => {
       setError('');
       setQualities([]);
       setSelectedQuality(-1);
-      setStream({
+      setStream(prev => ({
         headers: server.headers || {},
         sources: server.sources,
         download: '',
         subtitles: server.subtitles,
-      });
+        // Same episode, different provider — keep the skip timings already resolved.
+        intro: prev?.intro,
+        outro: prev?.outro,
+      }));
       recordHistory();
     } else if (server.provider) {
       loadStream(server.provider);
@@ -411,6 +495,84 @@ const Watch: React.FC = () => {
     setShowSidebar(false);
     navigate(`/watch/${encodeURIComponent(ep.id)}?animeId=${animeId}`);
   }, [animeId, navigate]);
+
+  // Reset per-episode overlays/countdown when the route switches episodes.
+  useEffect(() => {
+    setAutoNextCountdown(null);
+    setResumeNotice(null);
+    setSkipPrompt(null);
+  }, [animeId, episodeId]);
+
+  // Auto-advance: when the video ends and Auto Next is on, start a short
+  // cancelable countdown to the next episode instead of stopping dead.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const handleEnded = () => {
+      if (!autoNext || !nextEpisode) return;
+      setAutoNextCountdown(AUTO_NEXT_SECONDS);
+    };
+    video.addEventListener('ended', handleEnded);
+    return () => video.removeEventListener('ended', handleEnded);
+  }, [autoNext, nextEpisode]);
+
+  useEffect(() => {
+    if (autoNextCountdown === null) return;
+    if (!autoNext || !nextEpisode) {
+      setAutoNextCountdown(null);
+      return;
+    }
+    if (autoNextCountdown <= 0) {
+      setAutoNextCountdown(null);
+      goToEpisode(nextEpisode);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAutoNextCountdown(current => (current === null ? null : current - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [autoNextCountdown, autoNext, nextEpisode, goToEpisode]);
+
+  const toggleAutoNext = () => {
+    const next = !autoNext;
+    setAutoNext(next);
+    setAutoNextPreference(next);
+    if (!next) setAutoNextCountdown(null);
+  };
+
+  // Offer a clickable "Skip Intro/Outro" prompt while playback is inside a
+  // range the provider supplied. The user decides — nothing seeks by itself.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const ranges = { intro: stream?.intro, outro: stream?.outro };
+    if (loading || (!ranges.intro && !ranges.outro)) {
+      setSkipPrompt(null);
+      return;
+    }
+    const update = () => {
+      setSkipPrompt(video.ended ? null : getActiveSkipRange(video.currentTime, ranges));
+    };
+    update();
+    video.addEventListener('timeupdate', update);
+    video.addEventListener('seeking', update);
+    video.addEventListener('seeked', update);
+    video.addEventListener('ended', update);
+    return () => {
+      video.removeEventListener('timeupdate', update);
+      video.removeEventListener('seeking', update);
+      video.removeEventListener('seeked', update);
+      video.removeEventListener('ended', update);
+    };
+  }, [loading, stream?.intro, stream?.outro, episodeId]);
+
+  const skipRange = (kind: 'intro' | 'outro') => {
+    const video = videoRef.current;
+    const range = kind === 'intro' ? stream?.intro : stream?.outro;
+    if (!video || !range) return;
+    video.currentTime = range.end;
+    setSkipPrompt(null);
+  };
 
   // Keyboard shortcuts for desktop playback control
   useEffect(() => {
@@ -603,6 +765,53 @@ const Watch: React.FC = () => {
             </div>
           </div>
         )}
+
+        {resumeNotice && (
+          <div className="absolute bottom-16 left-3 z-20 glass-effect rounded-xl px-3 py-2 text-[11px] font-bold text-white flex items-center gap-1.5 pointer-events-none">
+            <span className="material-symbols-outlined !text-sm text-primary">history</span>
+            Resuming from {resumeNotice}
+          </div>
+        )}
+
+        {skipPrompt && (
+          <button
+            onClick={() => skipRange(skipPrompt)}
+            className="absolute bottom-16 right-3 z-20 glass-effect border border-white/20 rounded-xl px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-white hover:border-primary/60 hover:text-primary transition-all flex items-center gap-1.5 animate-fade-in"
+          >
+            <span className="material-symbols-outlined !text-base">fast_forward</span>
+            Skip {skipPrompt === 'intro' ? 'Intro' : 'Outro'}
+          </button>
+        )}
+
+        {autoNextCountdown !== null && nextEpisode && (
+          <div className="absolute inset-0 z-30 bg-black/75 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <p className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Up next</p>
+            <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              Episode {nextEpisode.number}
+            </h3>
+            {nextEpisode.title && (
+              <p className="text-xs sm:text-sm text-slate-300 font-bold max-w-md line-clamp-1">{nextEpisode.title}</p>
+            )}
+            <p className="text-[11px] font-black uppercase tracking-widest text-slate-400">
+              Starting in {autoNextCountdown}s
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
+              <button
+                onClick={() => { setAutoNextCountdown(null); goToEpisode(nextEpisode); }}
+                className="bg-primary hover:bg-primary/90 text-white font-black px-6 py-3 rounded-2xl shadow-xl shadow-primary/30 transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em] flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined !text-base">play_arrow</span>
+                Play now
+              </button>
+              <button
+                onClick={() => setAutoNextCountdown(null)}
+                className="bg-white/5 hover:bg-white/10 text-white font-black px-6 py-3 rounded-2xl border border-white/10 transition-all active:scale-95 text-[10px] uppercase tracking-[0.2em]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Player Control Strip */}
@@ -686,8 +895,23 @@ const Watch: React.FC = () => {
             )}
           </div>
 
-          {/* Prev / Next Episode */}
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+          {/* Prev / Next Episode + Auto Next */}
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+            <button
+              onClick={toggleAutoNext}
+              aria-pressed={autoNext}
+              title="Automatically continue to the next episode when this one finishes"
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${
+                autoNext
+                  ? 'bg-primary/20 border-primary/40 text-white'
+                  : 'bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <span className={`material-symbols-outlined !text-base ${autoNext ? 'text-primary' : ''}`}>
+                playlist_play
+              </span>
+              Auto Next {autoNext ? 'On' : 'Off'}
+            </button>
             <button
               onClick={() => prevEpisode && goToEpisode(prevEpisode)}
               disabled={!prevEpisode}

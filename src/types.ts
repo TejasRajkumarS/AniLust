@@ -69,6 +69,12 @@ export interface StreamSource {
   quality: string;
 }
 
+/** Intro/outro window in seconds from the start of the episode. */
+export interface SkipRange {
+  start: number;
+  end: number;
+}
+
 export interface StreamData {
   headers: Record<string, string>;
   sources: StreamSource[];
@@ -79,6 +85,8 @@ export interface StreamData {
     label?: string;
     kind: string;
   }>;
+  intro?: SkipRange;
+  outro?: SkipRange;
 }
 
 export interface EpisodeServer {
