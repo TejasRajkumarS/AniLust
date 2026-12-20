@@ -333,7 +333,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
               <div className="p-6 text-center">
                 <span className="material-symbols-outlined text-red-400 text-4xl mb-2 block">cloud_off</span>
                 <p className="text-xs font-black uppercase tracking-widest text-slate-400 mb-1">Search unavailable</p>
-                <p className="text-[11px] text-slate-500 mb-4">Couldn’t reach the anime database. Check your connection.</p>
+                <p className="text-[11px] text-slate-500 mb-4">Couldn't reach the anime database. Check your connection.</p>
                 <button
                   className="bg-primary text-white text-[11px] font-black uppercase tracking-widest px-5 py-2.5 rounded-full hover:bg-primary/90"
                   onClick={() => setRetryCount(count => count + 1)}
@@ -366,7 +366,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
                 onClick={() => goToSearchPage(term)}
                 className={`w-full flex items-center justify-center gap-2 mt-1 px-3 py-3 rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all ${highlighted === combined.length ? 'bg-primary/85 text-white backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-1px_0_rgba(0,0,0,0.2)]' : 'bg-white/10 text-slate-200 hover:bg-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] backdrop-blur-md'}`}
               >
-                See all results for “{term}”
+                See all results for "{term}"
                 <span className="material-symbols-outlined !text-base">arrow_forward</span>
               </button>
             )}

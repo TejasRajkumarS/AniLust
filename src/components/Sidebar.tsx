@@ -49,7 +49,7 @@ const Sidebar: React.FC = () => {
           <div className="hidden lg:block bg-gradient-to-br from-primary/20 to-transparent rounded-3xl p-6 border border-primary/20 relative overflow-hidden group">
             <div className="relative z-10">
               <p className="text-[10px] font-black text-primary uppercase tracking-[0.2em] mb-1">Free Node</p>
-              <p className="text-[11px] text-slate-400 leading-relaxed font-bold">1080p streams included — no account required.</p>
+              <p className="text-[11px] text-slate-400 leading-relaxed font-bold">1080p streams included. No account required.</p>
             </div>
           </div>
         </div>

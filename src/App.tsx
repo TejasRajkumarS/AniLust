@@ -48,7 +48,7 @@ const MainLayout: React.FC<{ children: React.ReactNode; showToast: (msg: string)
           </div>
           <div className="flex items-center gap-3 md:gap-4 shrink-0">
             <button
-              onClick={() => showToast(BACKEND_URL ? 'Streaming relay connected (1080p active)' : 'Direct mode — set backend for episode streams')}
+              onClick={() => showToast(BACKEND_URL ? 'Streaming relay connected (1080p active)' : 'Direct mode. Set the backend to stream episodes.')}
               aria-label="System status"
               title="System status"
               className="size-10 md:size-11 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-400 hover:text-white hover:border-primary/40 transition-all"

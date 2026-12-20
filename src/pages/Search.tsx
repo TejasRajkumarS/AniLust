@@ -214,11 +214,11 @@ const Search: React.FC = () => {
         </div>
         <div className="min-w-0">
           <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight truncate">
-            {query ? <>Results for “{query}”</> : 'Search the Multiverse'}
+            {query ? <>Results for "{query}"</> : 'Search the Multiverse'}
           </h1>
           <p className="text-xs sm:text-base text-slate-500 font-medium">
             {loading && results.length === 0
-              ? 'Scanning the multiverse…'
+              ? 'Scanning the multiverse...'
               : error
                 ? 'Something interrupted the scan.'
                 : total != null && query
@@ -243,7 +243,7 @@ const Search: React.FC = () => {
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Search by title, romaji, native name, or synonym…"
+          placeholder="Search by title, romaji, native name, or synonym"
           aria-label="Search anime"
           className="w-full bg-white/5 border border-white/10 rounded-full py-3 pl-12 pr-24 text-sm text-white focus:ring-2 focus:ring-primary focus:bg-white/10 outline-none transition-all placeholder:text-slate-500"
         />
@@ -353,7 +353,7 @@ const Search: React.FC = () => {
           </div>
           <h2 className="text-2xl font-black text-white mb-4 uppercase tracking-tighter">No signals found</h2>
           <p className="text-slate-500 max-w-sm mx-auto mb-10 text-sm font-medium leading-relaxed">
-            Nothing matched{query ? <> “<span className="text-slate-300">{query}</span>”</> : ''} with these filters.
+            Nothing matched{query ? <> "<span className="text-slate-300">{query}</span>"</> : ''} with these filters.
             Try a different title or clear the filters.
           </p>
           <button onClick={clearAllFilters} className="bg-primary hover:bg-primary/90 text-white font-black px-10 py-5 rounded-[2rem] shadow-xl transition-all uppercase tracking-[0.2em] text-[10px]">
@@ -373,7 +373,7 @@ const Search: React.FC = () => {
 
       {loadMoreError && (
         <div className="text-center mt-10">
-          <p className="text-red-400 text-xs font-black uppercase tracking-widest mb-4">Couldn’t load more results</p>
+          <p className="text-red-400 text-xs font-black uppercase tracking-widest mb-4">Couldn't load more results</p>
           <button onClick={loadMore} className="bg-white/5 hover:bg-white/10 text-white font-black px-8 py-3.5 rounded-[1.5rem] border border-white/10 transition-all uppercase tracking-widest text-[11px]">
             Retry
           </button>
@@ -391,7 +391,7 @@ const Search: React.FC = () => {
 
       {!loading && !hasNextPage && results.length > 0 && (
         <div className="text-center mt-20 text-slate-500 font-bold uppercase tracking-[0.2em] text-[10px]">
-          {libraryIds.size > 0 ? 'End of remote results — library matches shown above' : 'End of the Multiverse Reached'}
+          {libraryIds.size > 0 ? 'End of remote results. Library matches shown above' : 'End of the Multiverse Reached'}
         </div>
       )}
     </div>

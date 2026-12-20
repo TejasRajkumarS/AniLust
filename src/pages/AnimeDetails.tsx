@@ -236,7 +236,7 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
         const nextEp = refreshed.episodes.find(ep => !watchHistory.includes(ep.id)) || refreshed.episodes[0];
         navigate(`/watch/${encodeURIComponent(nextEp.id)}?animeId=${anime.id}`);
       } else {
-        showToast("No episodes available — check that the backend is online.");
+        showToast("No episodes available. Check that the backend is online.");
       }
     } catch {
       showToast("Sync error.");
@@ -430,7 +430,7 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
               </div>
               <div className="bg-white/[0.03] rounded-2xl p-3.5 border border-white/5">
                 <span className="text-slate-500 uppercase text-[9px] font-black block mb-1">Episodes</span>
-                <span className="text-white font-black">{anime.episodes?.length || '—'}</span>
+                <span className="text-white font-black">{anime.episodes?.length || 'N/A'}</span>
               </div>
             </div>
 
@@ -531,9 +531,9 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
               {!anime.episodes?.length && (
                 <div className="sm:col-span-2 flex flex-col items-center text-center py-12 px-4 border border-dashed border-white/10 rounded-[2rem]">
                   <span className="material-symbols-outlined text-4xl text-slate-600 mb-3">video_library_off</span>
-                  <p className="text-slate-400 font-black uppercase tracking-widest text-xs mb-2">Episode list unavailable</p>
+                  <p className="text-slate-400 font-black uppercase tracking-widest text-xs mb-2">No episodes available</p>
                   <p className="text-slate-600 max-w-sm text-[10px] font-bold uppercase tracking-widest leading-relaxed">
-                    Metadata is shown from AniList. Episode lists and playback require the AniLust backend — start it (server/) and reload.
+                    Metadata is shown from AniList. Episode lists and playback require the AniLust backend. Start it (server/) and reload.
                   </p>
                 </div>
               )}

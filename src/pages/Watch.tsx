@@ -839,7 +839,7 @@ const Watch: React.FC = () => {
             </p>
             {slowLoading && (
               <p className="mt-2 text-[11px] text-slate-400 max-w-xs font-medium">
-                Waking up the streaming server — cold starts can take 20–30 seconds.
+                The streaming server is starting. Cold starts can take 20 to 30 seconds.
               </p>
             )}
           </div>
@@ -1103,7 +1103,7 @@ const Watch: React.FC = () => {
                 </h2>
                 <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mt-0.5 truncate">
                   {activeRange
-                    ? `Showing ${activeRange.label} · EP ${currentEp?.number ?? episodeNumber} of ${episodes.length}`
+                    ? `${activeRange.label} · EP ${currentEp?.number ?? episodeNumber} of ${episodes.length}`
                     : `EP ${currentEp?.number ?? episodeNumber} of ${episodes.length}`}
                 </p>
               </div>
@@ -1156,7 +1156,7 @@ const Watch: React.FC = () => {
                 <span className="material-symbols-outlined !text-lg">chevron_right</span>
               </button>
               <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 ml-1 whitespace-nowrap">
-                {Math.min(epRangeIndex, episodeRanges.length - 1) + 1} / {episodeRanges.length}
+                Range {Math.min(epRangeIndex, episodeRanges.length - 1) + 1} of {episodeRanges.length}
               </span>
             </div>
           )}
@@ -1172,8 +1172,8 @@ const Watch: React.FC = () => {
                   key={ep.id}
                   onClick={() => goToEpisode(ep)}
                   aria-current={isCurrent ? 'true' : undefined}
-                  aria-label={`Episode ${ep.number}${subtitle ? `: ${subtitle}` : ''}${isCurrent ? ' (now playing)' : isWatched ? ' (watched)' : ''}`}
-                  title={subtitle ? `EP ${ep.number} — ${subtitle}` : `Episode ${ep.number}`}
+                  aria-label={`Episode ${ep.number}${subtitle ? `: ${subtitle}` : ''}${isCurrent ? ' (playing)' : isWatched ? ' (watched)' : ''}`}
+                  title={subtitle ? `EP ${ep.number}: ${subtitle}` : `Episode ${ep.number}`}
                   className={`group relative text-left rounded-xl border px-2.5 sm:px-3 py-2.5 min-h-[54px] flex items-center gap-1.5 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
                     isCurrent
                       ? 'bg-gradient-to-br from-primary via-primary to-fuchsia-600 border-primary/60 text-white shadow-lg shadow-primary/30 ring-1 ring-white/25'
@@ -1232,7 +1232,7 @@ const Watch: React.FC = () => {
               {episodeQuery.trim()
                 ? `${drawerMatches.length} match${drawerMatches.length === 1 ? '' : 'es'}`
                 : activeRange
-                ? `Showing ${activeRange.label} · ${episodes.length} total`
+                ? `${activeRange.label} of ${episodes.length}`
                 : `${episodes.length} episode${episodes.length === 1 ? '' : 's'}`}
             </p>
           </div>
@@ -1253,7 +1253,7 @@ const Watch: React.FC = () => {
             inputMode="search"
             value={episodeQuery}
             onChange={(e) => setEpisodeQuery(e.target.value)}
-            placeholder="Search episode number or title…"
+            placeholder="Search by episode number or title"
             aria-label="Search episodes"
             className="glass-input w-full bg-white/5 border border-white/10 rounded-xl pl-10 pr-9 py-2.5 text-xs font-bold text-white placeholder:text-slate-500 placeholder:font-medium outline-none"
           />
@@ -1336,7 +1336,7 @@ const Watch: React.FC = () => {
                   <p className={`text-[10px] font-bold uppercase tracking-widest mt-0.5 ${
                     isCurrent ? 'text-white/80' : isWatched ? 'text-primary/80' : 'text-slate-500'
                   }`}>
-                    {isCurrent ? 'Now playing' : isWatched ? 'Watched' : 'Not watched'}
+                    {isCurrent ? 'Playing' : isWatched ? 'Watched' : 'Unwatched'}
                   </p>
                 </div>
                 {isCurrent ? (
@@ -1351,19 +1351,19 @@ const Watch: React.FC = () => {
           })}
           {episodeQuery.trim() && drawerMatches.length > 80 && (
             <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 text-center py-2">
-              Showing first 80 of {drawerMatches.length} matches — refine your search
+              First 80 of {drawerMatches.length} matches. Refine the search.
             </p>
           )}
           {episodeQuery.trim() && drawerMatches.length === 0 && (
             <div className="text-center py-10 space-y-2">
               <span className="material-symbols-outlined !text-3xl text-slate-600" aria-hidden="true">search_off</span>
               <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-                No episodes match “{episodeQuery.trim()}”
+                No episodes match "{episodeQuery.trim()}"
               </p>
             </div>
           )}
           {!episodes.length && (
-            <p className="text-slate-600 text-[10px] font-black uppercase tracking-widest text-center py-8">Episode list unavailable</p>
+            <p className="text-slate-600 text-[10px] font-black uppercase tracking-widest text-center py-8">No episodes available</p>
           )}
         </div>
       </aside>
