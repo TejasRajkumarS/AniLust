@@ -42,7 +42,7 @@ const MainLayout: React.FC<{ children: React.ReactNode; showToast: (msg: string)
         <div className="flex items-center gap-3 sm:gap-5 flex-1 min-w-0">
           <Link to="/" aria-label="Anilust Home" className="shrink-0">
             <Logo layout="horizontal" size="sm" showText={false} className="sm:hidden" />
-            <Logo layout="horizontal" size="sm" className="hidden sm:flex" />
+            <Logo layout="horizontal" size="md" className="hidden sm:flex" />
           </Link>
           <div className="flex-1 min-w-0">
             <SearchBar />

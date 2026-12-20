@@ -30,14 +30,14 @@ const Logo: React.FC<LogoProps> = ({
     >
       {/* Stylized AL Mark */}
       <div className={`${dimensions.icon} relative flex items-center justify-center shrink-0`}>
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-[0_0_8px_rgba(168,85,247,0.45)]">
+        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-[0_0_10px_rgba(168,85,247,0.5)]">
           {/* Main A Structure */}
-          <path d="M35 85L50 45L65 85" stroke="#444" strokeWidth="12" strokeLinecap="round" />
+          <path d="M35 85L50 45L65 85" stroke="#94a3b8" strokeWidth="12" strokeLinecap="round" />
           <path d="M50 15L75 65H25L50 15Z" fill="url(#al_purple_grad)" />
           
           {/* Overlapping L Structure */}
-          <path d="M55 35V85H90" stroke="#222" strokeWidth="14" strokeLinecap="square" />
-          <path d="M55 35V85H90" stroke="#333" strokeWidth="10" strokeLinecap="square" />
+          <path d="M55 35V85H90" stroke="#090710" strokeWidth="16" strokeLinecap="square" />
+          <path d="M55 35V85H90" stroke="#e2e8f0" strokeWidth="10" strokeLinecap="square" />
           
           <defs>
             <linearGradient id="al_purple_grad" x1="50" y1="15" x2="50" y2="65" gradientUnits="userSpaceOnUse">
