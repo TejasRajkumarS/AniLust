@@ -166,11 +166,48 @@ function getCached<T>(key: string, fetcher: () => Promise<T>, forceRefresh = fal
   });
 }
 
-async function fetchJson(url: string, options: RequestInit = {}): Promise<any> {
-  const res = await fetch(url, {
+class RequestTimeoutError extends Error {
+  constructor(url: string, timeoutMs: number) {
+    super(`Request to ${url} timed out after ${Math.round(timeoutMs / 1000)}s`);
+    this.name = 'TimeoutError';
+  }
+}
+
+async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
+  const callerSignal = options.signal ?? undefined;
+  if (callerSignal?.aborted) {
+    throw callerSignal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+  const timer = timeoutMs > 0
+    ? window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs)
+    : undefined;
+
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (timedOut && !callerSignal?.aborted) {
+      throw new RequestTimeoutError(url, timeoutMs);
+    }
+    throw err;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
+async function fetchJson(url: string, options: RequestInit = {}, timeoutMs = 15000): Promise<any> {
+  const res = await fetchWithTimeout(url, {
     ...options,
     headers: { 'Accept': 'application/json', ...options.headers },
-  });
+  }, timeoutMs);
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
   return res.json();
 }
@@ -216,8 +253,11 @@ function mapStreamSubtitles(rawSubs: AnirakuStreamSource['subtitles']) {
 // failure (connection refused, DNS, CORS). Translate it into an actionable
 // message instead of surfacing the raw string on the error screen.
 function describeFailure(err: unknown): string {
+  const target = BACKEND_URL || 'the AniLust backend';
+  if (err instanceof Error && err.name === 'TimeoutError') {
+    return `Streaming backend at ${target} timed out. It may be waking up or temporarily offline — please try again in a moment.`;
+  }
   if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(String(err))) {
-    const target = BACKEND_URL || 'the AniLust backend';
     return `Cannot reach the backend at ${target}. Start it with "npm start" inside server/, or unset VITE_BACKEND_URL to browse in direct mode.`;
   }
   return err instanceof Error ? err.message : String(err);
@@ -292,11 +332,11 @@ async function fetchAnilistExtras(id: string | number): Promise<AnilistExtras> {
   const mediaId = parseInt(String(id), 10);
   if (!Number.isFinite(mediaId)) return {};
   try {
-    const res = await fetch(ANILIST_GRAPHQL_URL, {
+    const res = await fetchWithTimeout(ANILIST_GRAPHQL_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ query: ANILIST_EXTRAS_QUERY, variables: { id: mediaId } }),
-    });
+    }, 12000);
     if (!res.ok) return {};
     const json = await res.json();
     const media = json?.data?.Media;
@@ -314,42 +354,52 @@ async function fetchAnilistInfoFallback(id: string | number): Promise<Anime> {
   const mediaId = parseInt(String(id), 10);
   if (!Number.isFinite(mediaId)) throw new Error(`Invalid anime id: ${id}`);
   try {
-    const res = await fetch(ANILIST_GRAPHQL_URL, {
+    const res = await fetchWithTimeout(ANILIST_GRAPHQL_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ query: ANILIST_MEDIA_QUERY, variables: { id: mediaId } }),
-    });
+    }, 15000);
     if (!res.ok) throw new Error(`AniList request failed: ${res.status}`);
     const json = await res.json();
     if (json.errors) throw new Error(json.errors[0]?.message || 'AniList error');
     if (!json.data?.Media) throw new Error('Anime not found on AniList');
     return mapAnilistMediaToAnime(json.data.Media);
   } catch (err) {
-    throw new Error(describeFailure(err));
+    if (err instanceof TypeError || (err instanceof Error && err.name === 'TimeoutError')) {
+      throw new Error('Unable to load anime metadata from AniList. Check your connection and try again.');
+    }
+    throw err instanceof Error ? err : new Error(String(err));
   }
 }
 
 export const anirakuService = {
   // ========== CATALOG ==========
 
+  /** Fast direct AniList metadata lookup (no backend dependency). */
+  getAnilistInfo: (id: string | number): Promise<Anime> => fetchAnilistInfoFallback(id),
+
   // GET /api/v1/anime/{id} — full anime info + episodes (via backend proxy).
   // Falls back to direct AniList GraphQL metadata when the backend is
   // unreachable or unconfigured, so details pages degrade instead of dying
   // (episodes/playback still need the backend). Fallback results are not
   // cached, so recovery is instant once the backend is back.
-  getInfo: async (id: string | number): Promise<Anime> => {
+  getInfo: async (
+    id: string | number,
+    options: { timeoutMs?: number; forceRefresh?: boolean } = {}
+  ): Promise<Anime> => {
     let backendError: unknown;
+    const timeoutMs = options.timeoutMs ?? 12000;
     try {
       requireBackend('Anime details');
       const cacheKey = `aniraku-info-${id}`;
       const cached = cache.get(cacheKey);
-      if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+      if (!options.forceRefresh && cached && Date.now() - cached.timestamp < CACHE_TTL) {
         return cached.data;
       }
 
       const [animeRes, episodesRes, extrasRes] = await Promise.allSettled([
-        fetchJson(`${API_CONFIG.aniraku}/anime/${id}`),
-        fetchJson(`${API_CONFIG.aniraku}/anime/${id}/episodes`),
+        fetchJson(`${API_CONFIG.aniraku}/anime/${id}`, {}, timeoutMs),
+        fetchJson(`${API_CONFIG.aniraku}/anime/${id}/episodes`, {}, timeoutMs),
         fetchAnilistExtras(id),
       ]);
 
@@ -386,9 +436,9 @@ export const anirakuService = {
   },
 
   // GET /api/v1/anime/{id}/episodes (via backend proxy)
-  getEpisodes: async (id: string | number): Promise<AnirakuEpisode[]> => {
+  getEpisodes: async (id: string | number, timeoutMs = 25000): Promise<AnirakuEpisode[]> => {
     requireBackend('Episode list');
-    const data = await fetchJson(`${API_CONFIG.aniraku}/anime/${id}/episodes`);
+    const data = await fetchJson(`${API_CONFIG.aniraku}/anime/${id}/episodes`, {}, timeoutMs);
     return data.episodes || [];
   },
 
@@ -422,23 +472,39 @@ export const anirakuService = {
     };
   },
 
-  // POST — AniList GraphQL. Goes through the backend proxy when one is
-  // configured, otherwise directly to graphql.anilist.co (CORS-enabled).
-  // Both return the same AniList JSON envelope: { data, errors? }.
+  // POST — AniList GraphQL. Calls AniList directly (CORS-enabled) so search
+  // and browsing stay fast even if the streaming backend is sleeping/offline;
+  // falls back to `${BACKEND_URL}/api/anilist` only if direct fetch fails.
   queryAnilist: async (query: string, variables: any = {}, signal?: AbortSignal): Promise<any> => {
-    const res = await fetch(`${API_CONFIG.anilist}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ query, variables }),
-      signal,
-    });
-    if (!res.ok) throw new Error(`AniList request failed: ${res.status}`);
-    const json = await res.json();
-    if (json.errors) throw new Error(json.errors[0]?.message || 'AniList error');
-    return json.data;
+    const postTo = async (endpoint: string, timeoutMs: number) => {
+      const res = await fetchWithTimeout(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ query, variables }),
+        signal,
+      }, timeoutMs);
+      if (!res.ok) throw new Error(`AniList request failed: ${res.status}`);
+      const json = await res.json();
+      if (json.errors) throw new Error(json.errors[0]?.message || 'AniList error');
+      return json.data;
+    };
+
+    try {
+      return await postTo(ANILIST_GRAPHQL_URL, 15000);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (BACKEND_URL) {
+        try {
+          return await postTo(`${BACKEND_URL}/api/anilist`, 15000);
+        } catch {
+          // Throw the primary error below if the fallback also fails.
+        }
+      }
+      throw err;
+    }
   },
 
-  // ========== SEARCH / BROWSE (via AniList GraphQL proxy) ==========
+  // ========== SEARCH / BROWSE (via AniList GraphQL) ==========
 
   search: async (queryStr: string, page = 1, options: SearchOptions = {}): Promise<SearchResult> => {
     const term = normalizeQuery(queryStr);
@@ -482,10 +548,10 @@ export const anirakuService = {
           }
         }
       `;
-      const data = await anirakuService.queryAnilist(query, {
+      const runQuery = (searchTerm: string | undefined) => anirakuService.queryAnilist(query, {
         page,
         perPage,
-        search: term || undefined,
+        search: searchTerm,
         sort: [effectiveSort],
         genre: options.genres?.length ? options.genres : undefined,
         format: options.formats?.length ? options.formats : undefined,
@@ -495,11 +561,28 @@ export const anirakuService = {
         yearGreater: options.seasonYearGreater != null ? options.seasonYearGreater * 10000 + 101 : undefined,
         yearLesser: options.seasonYearLesser != null ? options.seasonYearLesser * 10000 + 1231 : undefined,
       }, options.signal);
+
+      let activeTerm = term;
+      let data = await runQuery(term || undefined);
+
+      // If a camelCase glued query (e.g. "onePunch") yields nothing on page 1,
+      // retry once with spaces between word boundaries.
+      if (page === 1 && term && !(data.Page?.media?.length) && !options.signal?.aborted) {
+        const splitCamel = term.replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+        if (splitCamel !== term) {
+          const retry = await runQuery(splitCamel);
+          if (retry.Page?.media?.length) {
+            data = retry;
+            activeTerm = splitCamel;
+          }
+        }
+      }
+
       const mapped: Anime[] = (data.Page.media || []).map(mapAnirakuSearchToAnime);
-      // Re-rank best-match results locally (exact/prefix/synonym matches
-      // first); explicit sorts (popularity, rating, dates) are respected.
-      const results = term && effectiveSort === 'SEARCH_MATCH'
-        ? rankSearchResults(mapped, term)
+      // Re-rank best-match results locally (exact/prefix/synonym matches first),
+      // keeping unmatched AniList hits at the bottom instead of dropping them.
+      const results = activeTerm && effectiveSort === 'SEARCH_MATCH'
+        ? rankSearchResults(mapped, activeTerm, { keepUnmatched: true })
         : mapped;
       return {
         currentPage: page,
@@ -608,11 +691,11 @@ export const anirakuService = {
     requireBackend('Episode playback');
     let res: Response;
     try {
-      res = await fetch(`${API_CONFIG.aniraku}/stream`, {
+      res = await fetchWithTimeout(`${API_CONFIG.aniraku}/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ animeId, episode, lang, provider: provider || '', refresh: false }),
-      });
+      }, 45000);
     } catch (err) {
       throw new Error(describeFailure(err));
     }
@@ -640,7 +723,7 @@ export const anirakuService = {
     url.searchParams.set('animeId', String(animeId));
     url.searchParams.set('episode', String(episode));
     url.searchParams.set('lang', lang);
-    const data: AnirakuServer[] = await fetchJson(url.toString());
+    const data: AnirakuServer[] = await fetchJson(url.toString(), {}, 25000);
 
     return data.map(s => {
       const headers = s.headers || {};

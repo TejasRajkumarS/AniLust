@@ -32,15 +32,26 @@ export function animeTitles(anime: Anime): string[] {
   return titles;
 }
 
+/** Collapse punctuation/separators into single spaces for forgiving matching. */
+function cleanTextForMatch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * Relevance of an anime to a normalized, lower-cased query.
  * 100 exact title · 80 title prefix · 60 word prefix · 40 substring ·
- * 30 every query token matched somewhere · 0 no match.
+ * 30 every query token matched somewhere · 25 compact (spaceless) match · 0 no match.
  * Synonym matches score slightly below the same match on a primary title.
  */
 export function scoreAnime(anime: Anime, normalizedLowerQuery: string): number {
   const q = normalizedLowerQuery;
   if (!q) return 0;
+  const qClean = cleanTextForMatch(q);
+  const qCompact = qClean.replace(/\s+/g, '');
 
   const primary = typeof anime.title === 'string'
     ? [anime.title]
@@ -51,10 +62,14 @@ export function scoreAnime(anime: Anime, normalizedLowerQuery: string): number {
     let best = 0;
     for (const raw of candidates) {
       const t = raw.toLowerCase();
-      if (t === q) best = Math.max(best, exact);
-      else if (t.startsWith(q)) best = Math.max(best, prefix);
-      else if (t.split(/[^a-z0-9]+/i).some(wordFragment => wordFragment.startsWith(q))) best = Math.max(best, word);
-      else if (t.includes(q)) best = Math.max(best, contains);
+      const tClean = cleanTextForMatch(raw);
+      if (t === q || (qClean && tClean === qClean)) best = Math.max(best, exact);
+      else if (t.startsWith(q) || (qClean && tClean.startsWith(qClean))) best = Math.max(best, prefix);
+      else if (
+        t.split(/[^a-z0-9]+/i).some(wordFragment => wordFragment.startsWith(q)) ||
+        (qClean && tClean.split(' ').some(wordFragment => wordFragment.startsWith(qClean)))
+      ) best = Math.max(best, word);
+      else if (t.includes(q) || (qClean && tClean.includes(qClean))) best = Math.max(best, contains);
     }
     return best;
   };
@@ -63,10 +78,12 @@ export function scoreAnime(anime: Anime, normalizedLowerQuery: string): number {
   score = Math.max(score, scoreFor(synonyms, 90, 70, 55, 35));
 
   if (score === 0) {
-    const tokens = q.split(/\s+/).filter(Boolean);
-    if (tokens.length > 1) {
-      const haystack = animeTitles(anime).map(title => title.toLowerCase()).join(' ');
-      if (tokens.every(token => haystack.includes(token))) score = 30;
+    const tokens = (qClean || q).split(/\s+/).filter(Boolean);
+    const haystack = animeTitles(anime).map(cleanTextForMatch).join(' ');
+    if (tokens.length > 1 && tokens.every(token => haystack.includes(token))) {
+      score = 30;
+    } else if (qCompact.length >= 4 && haystack.replace(/\s+/g, '').includes(qCompact)) {
+      score = 25;
     }
   }
   return score;
@@ -78,20 +95,35 @@ function tieBreak(a: Anime, b: Anime): number {
   return (b.popularity || 0) - (a.popularity || 0);
 }
 
-/** Dedupe by id, drop non-matches, rank best-first. Stable for equal scores. */
-export function rankSearchResults(results: Anime[], query: string): Anime[] {
+export interface RankOptions {
+  /** Keep score-0 items at the end in original order (used for remote API hits). */
+  keepUnmatched?: boolean;
+}
+
+/** Dedupe by id, rank best-first. Drops non-matches unless `keepUnmatched` is true. */
+export function rankSearchResults(results: Anime[], query: string, options: RankOptions = {}): Anime[] {
   const q = queryKey(query);
   if (!q) return results;
   const seen = new Set<string>();
-  return results
+  const scored = results
     .filter(anime => {
       if (seen.has(anime.id)) return false;
       seen.add(anime.id);
       return true;
     })
-    .map(anime => ({ anime, score: scoreAnime(anime, q) }))
-    .filter(entry => entry.score > 0)
-    .sort((a, b) => (b.score - a.score) || tieBreak(a.anime, b.anime))
+    .map((anime, index) => ({ anime, index, score: scoreAnime(anime, q) }));
+
+  const filtered = options.keepUnmatched
+    ? scored
+    : scored.filter(entry => entry.score > 0);
+
+  return filtered
+    .sort((a, b) => {
+      const scoreDiff = b.score - a.score;
+      if (scoreDiff !== 0) return scoreDiff;
+      if (a.score === 0 && b.score === 0) return a.index - b.index;
+      return tieBreak(a.anime, b.anime);
+    })
     .map(entry => entry.anime);
 }
 

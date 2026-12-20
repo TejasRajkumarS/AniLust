@@ -23,6 +23,7 @@ const Home: React.FC<HomeProps> = () => {
   const [genreResults, setGenreResults] = useState<Anime[]>([]);
   const [continueWatching, setContinueWatching] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [feedError, setFeedError] = useState(false);
   const [genreLoading, setGenreLoading] = useState(false);
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
 
@@ -41,6 +42,7 @@ const Home: React.FC<HomeProps> = () => {
   const fetchData = useCallback(async () => {
     try {
       if (trendingCountRef.current === 0) setLoading(true);
+      setFeedError(false);
 
       const history = readJSON<Record<string, string[]>>('anime_history', {});
       // Integer-like keys ("16498") iterate in ascending numeric order, not
@@ -57,18 +59,30 @@ const Home: React.FC<HomeProps> = () => {
         anirakuService.getRecent(1)
       ]);
 
+      let hasAnyFeed = trendingCountRef.current > 0;
       if (trendingRes.status === 'fulfilled' && trendingRes.value.results.length > 0) {
         setTrending(trendingRes.value.results);
         writeJSON('cache_trending_v2', trendingRes.value.results);
+        hasAnyFeed = true;
       }
 
       if (recentRes.status === 'fulfilled' && recentRes.value.results.length > 0) {
         setRecent(recentRes.value.results);
         writeJSON('cache_recent_v2', recentRes.value.results);
+        hasAnyFeed = true;
       }
 
+      if (!hasAnyFeed) {
+        setFeedError(true);
+      }
+
+      // Render Trending/Recent immediately without waiting for Continue Watching metadata.
+      setLoading(false);
+
       if (historyIds.length > 0) {
-        const historyDetails = await Promise.allSettled(historyIds.map(id => anirakuService.getInfo(id)));
+        const historyDetails = await Promise.allSettled(
+          historyIds.map(id => anirakuService.getInfo(id, { timeoutMs: 8000 }))
+        );
         const watchedData = historyDetails
           .filter(res => res.status === 'fulfilled')
           .map((res: any) => {
@@ -79,13 +93,14 @@ const Home: React.FC<HomeProps> = () => {
             const saved = getProgress(anime.id);
             const lastEpId = saved?.episodeId || eps[eps.length - 1];
             const lastEp = anime.episodes?.find((e: any) => e.id === lastEpId);
+            const parsedEpNum = lastEpId?.match(/-ep-(\d+)$/)?.[1];
             const totalEps = anime.episodes?.length || 0;
             const episodePercent = totalEps > 0 ? Math.min(100, Math.round((eps.length / totalEps) * 100)) : null;
             // Time-based percentage when the player recorded a duration.
             const timePercent = saved && saved.duration > 0 ? Math.round(progressRatio(saved) * 100) : null;
             return {
               ...anime,
-              lastEp,
+              lastEp: lastEp || (lastEpId ? { id: lastEpId, number: parsedEpNum ? parseInt(parsedEpNum, 10) : eps.length } : undefined),
               progressPercent: timePercent ?? episodePercent,
               lastPlayback: saved,
               lastPlaybackFinished: isNearlyFinished(saved),
@@ -95,6 +110,7 @@ const Home: React.FC<HomeProps> = () => {
       }
     } catch (err) {
       console.error(err);
+      setFeedError(trendingCountRef.current === 0);
     } finally {
       setLoading(false);
     }
@@ -134,6 +150,26 @@ const Home: React.FC<HomeProps> = () => {
       <div className="flex flex-col items-center justify-center h-[70vh] gap-4">
         <div className="animate-spin rounded-full h-10 w-10 border-[3px] border-white/5 border-t-primary"></div>
         <p className="text-slate-500 font-black tracking-widest uppercase text-[10px]">Syncing Multiverse...</p>
+      </div>
+    );
+  }
+
+  if (feedError && trending.length === 0 && recent.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-[70vh] text-center p-6">
+        <div className="size-20 bg-red-500/10 rounded-full flex items-center justify-center mb-6 border border-red-500/20">
+          <span className="material-symbols-outlined text-red-500 text-4xl">cloud_off</span>
+        </div>
+        <h2 className="text-xl sm:text-2xl font-black text-white mb-3 uppercase tracking-tighter">Unable to load catalog</h2>
+        <p className="text-slate-500 max-w-sm mx-auto mb-8 text-xs sm:text-sm font-medium leading-relaxed">
+          Could not reach the anime database. Check your internet connection and try again.
+        </p>
+        <button
+          onClick={fetchData}
+          className="bg-primary text-white font-black px-8 py-4 rounded-2xl shadow-xl hover:bg-primary/90 transition-all uppercase tracking-[0.2em] text-[10px]"
+        >
+          Retry
+        </button>
       </div>
     );
   }

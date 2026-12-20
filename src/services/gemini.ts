@@ -8,8 +8,8 @@ let aiClient: GoogleGenAI | null = null;
 
 function getClient(): GoogleGenAI | null {
   if (aiClient) return aiClient;
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  if (!apiKey) return null;
+  const apiKey = (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+  if (!apiKey || apiKey === 'PLACEHOLDER_API_KEY') return null;
   aiClient = new GoogleGenAI({ apiKey });
   return aiClient;
 }

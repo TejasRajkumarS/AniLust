@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { anirakuService } from '../services/anirakuService';
+import { BACKEND_URL } from '../config/api';
 import type { GroundingSource } from '../services/gemini';
 import { Anime } from '../types';
 import DOMPurify from 'dompurify';
@@ -61,6 +62,7 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
   const [aiInsight, setAiInsight] = useState<{ hook: string, similar: string[] } | null>(null);
   const [aiSources, setAiSources] = useState<GroundingSource[]>([]);
   const [loading, setLoading] = useState(true);
+  const [episodesLoading, setEpisodesLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
@@ -73,33 +75,96 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
 
   const [player, setPlayer] = useState<any>(null);
   const playerRef = useRef<any>(null);
+  const fetchRunRef = useRef(0);
   const [isTrailerPlaying, setIsTrailerPlaying] = useState(false);
+
+  const syncUserLists = (animeId: string) => {
+    const watchlist = readJSON<any[]>('watchlist', []);
+    setInWatchlist(watchlist.some((item: any) => item.id === animeId));
+    const favorites = readJSON<any[]>('favorites', []);
+    setIsFavorite(favorites.some((item: any) => item.id === animeId));
+    const history = readJSON<Record<string, string[]>>('anime_history', {});
+    setWatchHistory(history[animeId] || []);
+  };
+
+  const loadAiInsight = async (data: Anime, runId: number) => {
+    const groundedTitle = typeof data.title === 'string' ? data.title : data.title.english || '';
+    try {
+      const { geminiService } = await import('../services/gemini');
+      const result = await geminiService.getAnimeInsight(groundedTitle);
+      if (fetchRunRef.current === runId && result) {
+        setAiInsight(result.data);
+        setAiSources(result.sources);
+      }
+    } catch (genaiError) {
+      console.error('Gemini import / insight error:', genaiError);
+    }
+  };
 
   const fetchInfo = async () => {
     if (!id) return;
+    const runId = ++fetchRunRef.current;
+    setLoading(true);
+    setError(null);
+    setAiInsight(null);
+    setAiSources([]);
+    setEpisodesLoading(Boolean(BACKEND_URL));
+    syncUserLists(id);
+
+    let settledBasic = false;
+    let settledFull = false;
+
+    const fullPromise = anirakuService.getInfo(id, { timeoutMs: 15000 })
+      .then((full) => {
+        if (fetchRunRef.current !== runId) return;
+        settledFull = true;
+        setAnime(full);
+        setLoading(false);
+        setEpisodesLoading(false);
+        if (!settledBasic) loadAiInsight(full, runId);
+      })
+      .catch((err) => {
+        if (fetchRunRef.current !== runId) return;
+        settledFull = true;
+        setEpisodesLoading(false);
+        if (!settledBasic) {
+          console.error('❌ Error fetching anime info:', err);
+          setError(err instanceof Error ? err.message : 'Unknown error');
+          setLoading(false);
+        }
+      });
+
+    // Race direct AniList metadata in parallel so the details page & trailer
+    // appear in <1s even if the streaming backend is sleeping or offline.
+    const basicPromise = anirakuService.getAnilistInfo(id)
+      .then((basic) => {
+        if (fetchRunRef.current !== runId || settledFull) return;
+        settledBasic = true;
+        setAnime(basic);
+        setLoading(false);
+        loadAiInsight(basic, runId);
+      })
+      .catch(() => {
+        // Ignore; fullPromise handles final error state if both fail.
+      });
+
+    await Promise.allSettled([fullPromise, basicPromise]);
+  };
+
+  const retryEpisodes = async () => {
+    if (!id) return;
+    setEpisodesLoading(true);
     try {
-      setLoading(true);
-      setError(null);
-      const data = await anirakuService.getInfo(id);
-      setAnime(data);
-      const groundedTitle = typeof data.title === 'string' ? data.title : data.title.english || '';
-      try {
-        const { geminiService } = await import('../services/gemini');
-        const result = await geminiService.getAnimeInsight(groundedTitle);
-        if (result) { setAiInsight(result.data); setAiSources(result.sources); }
-      } catch (genaiError) {
-        console.error('Gemini import / insight error:', genaiError);
+      const refreshed = await anirakuService.getInfo(id, { timeoutMs: 35000, forceRefresh: true });
+      setAnime(refreshed);
+      if (!refreshed.episodes?.length) {
+        showToast('Streaming backend did not return episodes. It may still be waking up.');
       }
-      const watchlist = readJSON<any[]>('watchlist', []);
-      setInWatchlist(watchlist.some((item: any) => item.id === id));
-      const favorites = readJSON<any[]>('favorites', []);
-      setIsFavorite(favorites.some((item: any) => item.id === id));
-      const history = readJSON<Record<string, string[]>>('anime_history', {});
-      setWatchHistory(history[id] || []);
-    } catch (err) {
-      console.error('❌ Error fetching anime info:', err);
-      setError(err instanceof Error ? err.message : 'Unknown error');
-    } finally { setLoading(false); }
+    } catch {
+      showToast('Streaming backend is still unreachable.');
+    } finally {
+      setEpisodesLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -147,7 +212,6 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
       // playerRef survives re-renders, unlike the `player` state closed over here.
       if (cancelled || playerRef.current) return;
       if (!document.getElementById('trailer-player') || !(window as any).YT?.Player) return;
-      if (fallbackTimer) window.clearTimeout(fallbackTimer);
       playerRef.current = new (window as any).YT.Player('trailer-player', {
         videoId: trailerId,
         playerVars: {
@@ -162,6 +226,7 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
         events: {
           onReady: (e: any) => {
             if (!cancelled) {
+              if (fallbackTimer) window.clearTimeout(fallbackTimer);
               playerRef.current = e.target;
               setPlayer(e.target);
             }
@@ -173,6 +238,7 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
           },
           onError: (e: any) => {
             if (cancelled) return;
+            if (fallbackTimer) window.clearTimeout(fallbackTimer);
             const code = e?.data;
             const msg = code === 101 || code === 150
               ? 'This trailer cannot be embedded here (blocked by the uploader).'
@@ -192,6 +258,11 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
       };
     };
 
+    // Fall back to direct YouTube iframe if YT JS API stalls or never reaches onReady.
+    fallbackTimer = window.setTimeout(() => {
+      if (!cancelled) setUseDirectIframe(true);
+    }, 4000);
+
     if ((window as any).YT?.Player) {
       createPlayer();
     } else if ((window as any).YT) {
@@ -208,12 +279,6 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
         first?.parentNode?.insertBefore(tag, first) ?? document.head.appendChild(tag);
       }
       hookApiReady();
-      // Fall back to direct YouTube iframe if the JS API takes too long or is blocked.
-      fallbackTimer = window.setTimeout(() => {
-        if (!cancelled && !playerRef.current) {
-          setUseDirectIframe(true);
-        }
-      }, 4000);
     }
 
     return () => {
@@ -228,15 +293,20 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
 
   const handleWatchNow = async () => {
     if (!anime) return;
+    if (anime.episodes && anime.episodes.length > 0) {
+      const nextEp = anime.episodes.find(ep => !watchHistory.includes(ep.id)) || anime.episodes[0];
+      navigate(`/watch/${encodeURIComponent(nextEp.id)}?animeId=${anime.id}`);
+      return;
+    }
     setIsSyncingEpisodes(true);
     try {
-      const refreshed = await anirakuService.getInfo(anime.id);
+      const refreshed = await anirakuService.getInfo(anime.id, { timeoutMs: 30000, forceRefresh: true });
       setAnime(refreshed);
       if (refreshed.episodes && refreshed.episodes.length > 0) {
         const nextEp = refreshed.episodes.find(ep => !watchHistory.includes(ep.id)) || refreshed.episodes[0];
         navigate(`/watch/${encodeURIComponent(nextEp.id)}?animeId=${anime.id}`);
       } else {
-        showToast("No episodes available. Check that the backend is online.");
+        showToast("No episodes available — streaming backend is offline or waking up.");
       }
     } catch {
       showToast("Sync error.");
@@ -528,13 +598,32 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
                   </div>
                 </Link>
               ))}
-              {!anime.episodes?.length && (
+              {!anime.episodes?.length && episodesLoading && (
+                <div className="sm:col-span-2 flex flex-col items-center text-center py-12 px-4 border border-dashed border-white/10 rounded-[2rem]">
+                  <div className="animate-spin rounded-full h-8 w-8 border-2 border-white/10 border-t-primary mb-3"></div>
+                  <p className="text-slate-300 font-black uppercase tracking-widest text-xs mb-1">Syncing episodes...</p>
+                  <p className="text-slate-500 max-w-sm text-[10px] font-bold uppercase tracking-widest leading-relaxed">
+                    Connecting to the streaming backend
+                  </p>
+                </div>
+              )}
+              {!anime.episodes?.length && !episodesLoading && (
                 <div className="sm:col-span-2 flex flex-col items-center text-center py-12 px-4 border border-dashed border-white/10 rounded-[2rem]">
                   <span className="material-symbols-outlined text-4xl text-slate-600 mb-3">video_library_off</span>
                   <p className="text-slate-400 font-black uppercase tracking-widest text-xs mb-2">No episodes available</p>
-                  <p className="text-slate-600 max-w-sm text-[10px] font-bold uppercase tracking-widest leading-relaxed">
-                    Metadata is shown from AniList. Episode lists and playback require the AniLust backend. Start it (server/) and reload.
+                  <p className="text-slate-500 max-w-sm text-[10px] font-bold uppercase tracking-widest leading-relaxed mb-5">
+                    {BACKEND_URL
+                      ? 'Metadata is loaded from AniList. The streaming backend did not respond yet (it may be waking up or offline).'
+                      : 'Metadata is shown from AniList. Episode lists and playback require the AniLust backend.'}
                   </p>
+                  {BACKEND_URL && (
+                    <button
+                      onClick={retryEpisodes}
+                      className="bg-white/5 hover:bg-primary/20 text-white border border-white/10 hover:border-primary/40 font-black px-6 py-3 rounded-2xl text-[10px] uppercase tracking-widest transition-all"
+                    >
+                      Retry Episodes
+                    </button>
+                  )}
                 </div>
               )}
             </div>

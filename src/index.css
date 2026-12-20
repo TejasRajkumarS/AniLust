@@ -52,13 +52,13 @@ video::cue {
 .glass-frosted {
   background: linear-gradient(
     160deg,
-    rgba(48, 38, 68, 0.80),
-    rgba(22, 17, 34, 0.88) 35%,
-    rgba(12, 9, 20, 0.92) 75%,
-    rgba(52, 22, 88, 0.90)
+    rgba(30, 22, 46, 0.94),
+    rgba(16, 12, 26, 0.96) 40%,
+    rgba(10, 8, 18, 0.97) 75%,
+    rgba(38, 16, 66, 0.95)
   );
-  -webkit-backdrop-filter: blur(32px) saturate(180%) brightness(0.65);
-  backdrop-filter: blur(32px) saturate(180%) brightness(0.65);
+  -webkit-backdrop-filter: blur(36px) saturate(180%) brightness(0.6);
+  backdrop-filter: blur(36px) saturate(180%) brightness(0.6);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 0 -1px 0 rgba(255, 255, 255, 0.06),

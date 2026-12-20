@@ -139,6 +139,7 @@ const Search: React.FC = () => {
     loadingRef.current = true;
     setLoading(true);
     setError(false);
+    setLoadMoreError(false);
     setPage(1);
 
     anirakuService.search(query, 1, { ...searchOptions, signal: controller.signal })
@@ -235,7 +236,7 @@ const Search: React.FC = () => {
         className="relative max-w-xl mb-6"
         onSubmit={(event) => { event.preventDefault(); submitDraft(draft); }}
       >
-        <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-500">search</span>
+        <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none">search</span>
         <input
           ref={inputRef}
           type="text"
@@ -243,26 +244,28 @@ const Search: React.FC = () => {
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Search by title, romaji, native name, or synonym"
+          placeholder="Search title, romaji, or synonym..."
           aria-label="Search anime"
-          className="w-full bg-white/5 border border-white/10 rounded-full py-3 pl-12 pr-24 text-sm text-white focus:ring-2 focus:ring-primary focus:bg-white/10 outline-none transition-all placeholder:text-slate-500"
+          className={`w-full bg-white/5 border border-white/10 rounded-full py-3 pl-12 text-sm text-white focus:ring-2 focus:ring-primary focus:bg-white/10 outline-none transition-all placeholder:text-slate-500 ${draft ? 'pr-32' : 'pr-24'}`}
         />
-        {draft && (
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+          {draft && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => { setDraft(''); submitDraft(''); inputRef.current?.focus(); }}
+              className="size-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <span className="material-symbols-outlined !text-lg">close</span>
+            </button>
+          )}
           <button
-            type="button"
-            aria-label="Clear search"
-            onClick={() => { setDraft(''); submitDraft(''); inputRef.current?.focus(); }}
-            className="absolute right-20 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-500 hover:text-white !text-lg"
+            type="submit"
+            className="bg-primary hover:bg-primary/90 text-white text-[11px] font-black uppercase tracking-widest px-4 py-2 rounded-full transition-colors"
           >
-            close
+            Search
           </button>
-        )}
-        <button
-          type="submit"
-          className="absolute right-2 top-1/2 -translate-y-1/2 bg-primary hover:bg-primary/90 text-white text-[11px] font-black uppercase tracking-widest px-4 py-2 rounded-full"
-        >
-          Search
-        </button>
+        </div>
       </form>
 
       {/* Filters */}
@@ -356,8 +359,14 @@ const Search: React.FC = () => {
             Nothing matched{query ? <> "<span className="text-slate-300">{query}</span>"</> : ''} with these filters.
             Try a different title or clear the filters.
           </p>
-          <button onClick={clearAllFilters} className="bg-primary hover:bg-primary/90 text-white font-black px-10 py-5 rounded-[2rem] shadow-xl transition-all uppercase tracking-[0.2em] text-[10px]">
-            Clear filters
+          <button
+            onClick={() => {
+              if (activeFilters.length > 0 || hasNonDefaultSort) clearAllFilters();
+              else { setDraft(''); submitDraft(''); }
+            }}
+            className="bg-primary hover:bg-primary/90 text-white font-black px-10 py-5 rounded-[2rem] shadow-xl transition-all uppercase tracking-[0.2em] text-[10px]"
+          >
+            {activeFilters.length > 0 || hasNonDefaultSort ? 'Clear filters' : 'Browse trending'}
           </button>
         </div>
       ) : (

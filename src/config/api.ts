@@ -40,8 +40,8 @@ export const API_CONFIG = {
   /** Aniraku proxy base: `${backend}/api/aniraku`. '' when no backend. */
   aniraku: BACKEND_URL ? `${BACKEND_URL}/api/aniraku` : '',
 
-  /** AniList GraphQL endpoint: backend proxy when available, direct otherwise. */
-  anilist: BACKEND_URL ? `${BACKEND_URL}/api/anilist` : 'https://graphql.anilist.co',
+  /** AniList GraphQL endpoint: direct (CORS-enabled, no backend cold-start dependency). */
+  anilist: ANILIST_GRAPHQL_URL,
 
   /** Backend health endpoint. '' when no backend. */
   health: BACKEND_URL ? `${BACKEND_URL}/health` : '',

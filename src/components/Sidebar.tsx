@@ -56,13 +56,13 @@ const Sidebar: React.FC = () => {
       </aside>
 
       {/* Mobile Bottom Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[100] glass-effect border-t border-white/10 px-3 sm:px-6 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2.5 flex items-center justify-around">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[100] bg-[#090710]/90 backdrop-blur-xl border-t border-white/10 px-3 sm:px-6 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2.5 flex items-center justify-around shadow-[0_-12px_40px_rgba(0,0,0,0.7)]">
         {navItems.map((item) => (
           <Link
             key={item.path}
             to={item.path}
             className={`flex flex-col items-center gap-1.5 px-3 py-2 transition-all ${
-              isActive(item.path) ? 'text-primary scale-110' : 'text-slate-500'
+              isActive(item.path) ? 'text-primary scale-110' : 'text-slate-300 hover:text-white'
             }`}
           >
             <span className={`material-symbols-outlined !text-2xl ${isActive(item.path) ? 'fill-1' : ''}`}>

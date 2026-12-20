@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useId, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { anirakuService } from '../services/anirakuService';
 import { Anime } from '../types';
 import { readJSON } from '../utils/storage';
@@ -60,6 +60,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
   const inputRef = useRef<HTMLInputElement>(null);
   const trendingRequestedRef = useRef(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const listId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
 
   const term = normalizeQuery(query);
@@ -130,6 +131,16 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
     };
   }, [term, retryCount]);
 
+  const closePanel = useCallback(() => {
+    setIsOpen(false);
+    setIsExpandedMobile(false);
+    setHighlighted(-1);
+  }, []);
+
+  useEffect(() => {
+    closePanel();
+  }, [location.pathname, location.search, closePanel]);
+
   const openPanel = () => {
     loadLibraryAndRecents();
     setIsOpen(true);
@@ -138,22 +149,19 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
       trendingRequestedRef.current = true;
       anirakuService.getTrending(1)
         .then(data => setTrending((data.results || []).slice(0, 5)))
-        .catch(() => setTrending([]));
+        .catch(() => {
+          trendingRequestedRef.current = false;
+          setTrending([]);
+        });
     }
-  };
-
-  const closePanel = () => {
-    setIsOpen(false);
-    setIsExpandedMobile(false);
-    setHighlighted(-1);
   };
 
   const goToSearchPage = (value: string) => {
     const cleaned = normalizeQuery(value);
-    if (cleaned.length < MIN_LENGTH) return;
-    setRecents(addRecentSearch(cleaned));
+    if (cleaned.length >= MIN_LENGTH) setRecents(addRecentSearch(cleaned));
     closePanel();
-    navigate(`/search?q=${encodeURIComponent(cleaned)}`);
+    setQuery('');
+    navigate(cleaned ? `/search?q=${encodeURIComponent(cleaned)}` : '/search');
   };
 
   const openAnime = (anime: Anime) => {
@@ -190,6 +198,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
 
   const isSearching = term.length >= MIN_LENGTH;
   const showPanel = isOpen && (isSearching || term.length === 0);
+  const hasListbox = showPanel && ((isSearching && combined.length > 0) || (!isSearching && trending.length > 0));
 
   const renderAnimeRow = (anime: Anime, index: number, inLibrary: boolean) => {
     const title = animeDisplayTitle(anime);
@@ -210,8 +219,8 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
         onClick={() => openAnime(anime)}
         className={`w-full flex items-center gap-4 p-3 rounded-2xl transition-all group text-left ${isActive ? 'bg-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),inset_0_0_0_1px_rgba(255,255,255,0.08)]' : 'hover:bg-white/10'}`}
       >
-        <div className="size-14 rounded-xl overflow-hidden shrink-0 border border-white/5">
-          <img src={anime.image} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+        <div className="size-14 rounded-xl overflow-hidden shrink-0 border border-white/5 bg-slate-800">
+          <img src={anime.image} alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
         </div>
         <div className="flex-1 min-w-0">
           <h4 className="text-sm font-black text-white truncate group-hover:text-primary transition-colors">
@@ -239,7 +248,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
     >
       <div className="relative group flex items-center">
         {isExpandedMobile && (
-          <button onClick={() => setIsExpandedMobile(false)} aria-label="Close search" className="mr-3 text-slate-400 md:hidden">
+          <button onClick={closePanel} aria-label="Close search" className="mr-3 text-slate-400 md:hidden">
             <span className="material-symbols-outlined">arrow_back</span>
           </button>
         )}
@@ -252,7 +261,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
             type="text"
             role="combobox"
             aria-expanded={showPanel}
-            aria-controls={listId}
+            aria-controls={hasListbox ? listId : undefined}
             aria-activedescendant={highlighted >= 0 ? `${listId}-opt-${highlighted}` : undefined}
             aria-autocomplete="list"
             autoComplete="off"
@@ -278,7 +287,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
       </div>
 
       {showPanel && (
-        <div className="glass-frosted absolute top-full mt-3 w-full border border-white/20 rounded-3xl overflow-hidden z-[110] animate-fade-in max-h-[70vh] overflow-y-auto">
+        <div className="glass-frosted absolute left-0 right-0 top-full mt-3 border border-white/20 rounded-3xl overflow-hidden z-[110] animate-fade-in max-h-[70vh] overflow-y-auto max-md:mx-4">
           {/* Specular sheen that stays at the top of the frosted panel while scrolling */}
           <div aria-hidden="true" className="pointer-events-none sticky top-0 z-10 h-8 -mb-8 bg-gradient-to-b from-white/5 to-transparent" />
           <div className="p-2">
@@ -303,7 +312,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
                         </button>
                         <button
                           aria-label={`Remove ${recent} from recent searches`}
-                          className="material-symbols-outlined text-slate-600 hover:text-white !text-base shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="material-symbols-outlined text-slate-500 hover:text-white !text-base shrink-0 opacity-70 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
                           onMouseDown={(e) => { e.preventDefault(); setRecents(removeRecentSearch(recent)); }}
                         >
                           close
@@ -315,7 +324,9 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
                 {trending.length > 0 && (
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-widest text-slate-300 px-3 pt-2 pb-1">Trending now</p>
-                    {trending.map((anime, i) => renderAnimeRow(anime, i, false))}
+                    <div role="listbox" id={listId} aria-label="Trending anime">
+                      {trending.map((anime, i) => renderAnimeRow(anime, i, false))}
+                    </div>
                   </div>
                 )}
                 {recents.length === 0 && trending.length === 0 && (
