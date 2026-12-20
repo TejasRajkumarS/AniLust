@@ -44,7 +44,7 @@ interface SearchBarProps {
  * recent searches, trending suggestions, full keyboard navigation, and
  * correct cancellation of stale requests.
  */
-const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse...', autoFocus = false }) => {
+const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search anime...', autoFocus = false }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Anime[]>([]);
   const [loading, setLoading] = useState(false);
@@ -140,6 +140,17 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
   useEffect(() => {
     closePanel();
   }, [location.pathname, location.search, closePanel]);
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
 
   const openPanel = () => {
     loadLibraryAndRecents();
@@ -243,7 +254,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
 
   return (
     <div
-      className={`relative transition-all duration-300 ${isExpandedMobile ? 'max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:bg-background-dark max-md:p-4 max-md:z-[110] w-full md:max-w-md' : 'w-full max-w-md'}`}
+      className={`relative transition-all duration-300 ${isExpandedMobile ? 'max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:bg-background-dark max-md:p-3.5 max-md:z-[110] w-full md:max-w-[380px] lg:max-w-[420px]' : 'w-full md:max-w-[380px] lg:max-w-[420px]'}`}
       ref={searchRef}
     >
       <div className="relative group flex items-center">
@@ -253,7 +264,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
           </button>
         )}
         <div className="relative flex-1">
-          <span className={`material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 transition-colors ${loading ? 'text-primary animate-pulse' : 'text-slate-500 group-focus-within:text-primary'}`}>
+          <span className={`material-symbols-outlined !text-[18px] absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors ${loading ? 'text-primary animate-pulse' : 'text-slate-400 group-focus-within:text-primary'}`}>
             {loading ? 'sync' : 'search'}
           </span>
           <input
@@ -266,7 +277,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
             aria-autocomplete="list"
             autoComplete="off"
             spellCheck={false}
-            className="glass-effect glass-input w-full border border-white/15 rounded-full py-2.5 pl-12 pr-10 text-sm text-white outline-none transition-all placeholder:text-slate-400"
+            className="glass-input w-full h-10 bg-[#0d0b14]/90 border border-white/10 hover:border-white/20 rounded-xl pl-10 pr-16 text-sm text-white outline-none transition-all placeholder:text-slate-500"
             placeholder={placeholder}
             value={query}
             autoFocus={autoFocus}
@@ -274,7 +285,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
             onFocus={openPanel}
             onKeyDown={handleKeyDown}
           />
-          {query && (
+          {query ? (
             <button
               aria-label="Clear search"
               onMouseDown={(e) => { e.preventDefault(); setQuery(''); inputRef.current?.focus(); }}
@@ -282,6 +293,18 @@ const SearchBar: React.FC<SearchBarProps> = ({ placeholder = 'Search Multiverse.
             >
               close
             </button>
+          ) : (
+            <div
+              aria-hidden="true"
+              className="hidden sm:flex items-center gap-1 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+            >
+              <kbd className="inline-flex h-5 items-center rounded border border-white/10 bg-white/[0.04] px-1.5 font-mono text-[10px] font-semibold text-slate-400">
+                Ctrl
+              </kbd>
+              <kbd className="inline-flex h-5 w-5 items-center justify-center rounded border border-white/10 bg-white/[0.04] font-mono text-[10px] font-semibold text-slate-400">
+                K
+              </kbd>
+            </div>
           )}
         </div>
       </div>

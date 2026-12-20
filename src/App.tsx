@@ -36,29 +36,48 @@ export const Toast: React.FC<{ message: string; show: boolean; onClose: () => vo
 
 const MainLayout: React.FC<{ children: React.ReactNode; showToast: (msg: string) => void }> = ({ children, showToast }) => {
   return (
-    <div className="flex flex-col md:flex-row min-h-[100dvh]">
-      <Sidebar />
-      <div className="flex-1 flex flex-col relative h-[100dvh] overflow-hidden min-w-0">
-        <header className="sticky top-0 right-0 px-3 sm:px-6 md:px-8 py-3.5 md:py-5 flex items-center justify-between gap-3 md:gap-4 z-40 bg-gradient-to-b from-background-dark via-background-dark/95 to-transparent backdrop-blur-md">
-          <div className="md:hidden shrink-0">
-            <Link to="/" aria-label="Anilust Home"><Logo size="sm" showText={false} /></Link>
-          </div>
-          <div className="flex-1 flex justify-center md:justify-start min-w-0">
+    <div className="flex flex-col h-[100dvh] overflow-hidden bg-background-dark">
+      {/* Re:Anime-inspired Full-Width Top Navbar */}
+      <header className="shrink-0 h-16 md:h-[72px] px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-3 md:gap-5 z-50 border-b border-white/[0.06] bg-background-dark/90 backdrop-blur-xl">
+        <div className="flex items-center gap-3 sm:gap-5 flex-1 min-w-0">
+          <Link to="/" aria-label="Anilust Home" className="shrink-0">
+            <Logo layout="horizontal" size="sm" showText={false} className="sm:hidden" />
+            <Logo layout="horizontal" size="sm" className="hidden sm:flex" />
+          </Link>
+          <div className="flex-1 min-w-0">
             <SearchBar />
           </div>
-          <div className="flex items-center gap-3 md:gap-4 shrink-0">
-            <button
-              onClick={() => showToast(BACKEND_URL ? 'Streaming relay connected (1080p active)' : 'Direct mode. Set the backend to stream episodes.')}
-              aria-label="System status"
-              title="System status"
-              className="size-10 md:size-11 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-400 hover:text-white hover:border-primary/40 transition-all"
-            >
-              <span className="material-symbols-outlined !text-xl md:!text-2xl">notifications</span>
-            </button>
-          </div>
-        </header>
+        </div>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="hidden lg:flex items-center rounded-lg border border-white/10 bg-[#0d0b14] px-2.5 h-9 text-[11px] font-black uppercase tracking-wider text-slate-300">
+            <span className="h-2 w-2 rounded-full bg-primary mr-2 animate-pulse" aria-hidden="true" />
+            1080P HD
+          </div>
+
+          <button
+            type="button"
+            onClick={() => showToast(BACKEND_URL ? 'Streaming relay connected (1080p active)' : 'Direct mode. Set the backend to stream episodes.')}
+            aria-label="System status"
+            title="System status"
+            className="size-9 md:size-10 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-slate-300 hover:text-white hover:border-primary/40 transition-all"
+          >
+            <span className="material-symbols-outlined !text-[20px]">notifications</span>
+          </button>
+
+          <Link
+            to="/watchlist"
+            className="hidden sm:inline-flex items-center gap-1.5 h-9 md:h-10 px-3.5 md:px-4 rounded-xl bg-[#9333ea] hover:bg-[#7e22ce] text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-primary/25 transition-all"
+          >
+            <span className="material-symbols-outlined !text-[17px]" aria-hidden="true">bookmark</span>
+            <span>My List</span>
+          </Link>
+        </div>
+      </header>
+
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        <Sidebar showToast={showToast} />
+        <main className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar min-w-0">
           {children}
         </main>
       </div>

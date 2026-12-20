@@ -5,20 +5,32 @@ interface LogoProps {
   className?: string;
   showText?: boolean;
   size?: 'sm' | 'md' | 'lg';
+  layout?: 'vertical' | 'horizontal';
 }
 
-const Logo: React.FC<LogoProps> = ({ className = '', showText = true, size = 'md' }) => {
+const Logo: React.FC<LogoProps> = ({
+  className = '',
+  showText = true,
+  size = 'md',
+  layout = 'vertical',
+}) => {
   const dimensions = {
-    sm: { icon: 'w-8 h-8', text: 'text-lg' },
-    md: { icon: 'w-10 h-10', text: 'text-xl' },
+    sm: { icon: 'w-7 h-7', text: 'text-base' },
+    md: { icon: 'w-9 h-9', text: 'text-xl' },
     lg: { icon: 'w-24 h-24', text: 'text-4xl' },
   }[size];
 
+  const isHorizontal = layout === 'horizontal';
+
   return (
-    <div className={`flex flex-col items-center gap-2 ${className}`}>
+    <div
+      className={`flex ${
+        isHorizontal ? 'flex-row items-center gap-2.5' : 'flex-col items-center gap-2'
+      } ${className}`}
+    >
       {/* Stylized AL Mark */}
-      <div className={`${dimensions.icon} relative flex items-center justify-center`}>
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-[0_0_8px_rgba(168,85,247,0.4)]">
+      <div className={`${dimensions.icon} relative flex items-center justify-center shrink-0`}>
+        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-[0_0_8px_rgba(168,85,247,0.45)]">
           {/* Main A Structure */}
           <path d="M35 85L50 45L65 85" stroke="#444" strokeWidth="12" strokeLinecap="round" />
           <path d="M50 15L75 65H25L50 15Z" fill="url(#al_purple_grad)" />
@@ -38,14 +50,14 @@ const Logo: React.FC<LogoProps> = ({ className = '', showText = true, size = 'md
 
       {/* ANILUST Logotype */}
       {showText && (
-        <div className={`font-black tracking-[0.2em] uppercase flex items-center ${dimensions.text}`}>
+        <div className={`font-black ${isHorizontal ? 'tracking-[0.14em]' : 'tracking-[0.2em]'} uppercase flex items-center ${dimensions.text}`}>
           <div className="relative">
-            <span className="text-white/80">A</span>
+            <span className="text-white/90">A</span>
             <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-b-[6px] border-b-yellow-500"></div>
           </div>
-          <span className="text-white/80">NI</span>
+          <span className="text-white/90">NI</span>
           <span className="text-primary">L</span>
-          <span className="text-white/80">UST</span>
+          <span className="text-white/90">UST</span>
         </div>
       )}
     </div>
