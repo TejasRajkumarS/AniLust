@@ -11,10 +11,16 @@ video::cue {
   line-height: 1.4;
 }
 
-/* Player video surface. Native controls are off; the custom bar sits in the stage. */
+/* Native video controls: dark chrome and the site's purple accent where honored. */
 .watch-video {
   color-scheme: dark;
-  background: transparent;
+  accent-color: #a855f7;
+}
+
+/* Chromium: tint the native control panel toward the site's purple-black.
+   Other browsers ignore this pseudo-element and keep their own dark controls. */
+.watch-video::-webkit-media-controls-panel {
+  background-image: linear-gradient(to top, rgba(10, 6, 18, 0.95), rgba(10, 6, 18, 0.55));
 }
 
 /*
@@ -101,16 +107,6 @@ video::cue {
   border-radius: 0;
   border-color: transparent;
   box-shadow: none;
-}
-
-.player-stage:fullscreen .player-controls,
-.player-stage:-webkit-full-screen .player-controls {
-  padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
-}
-
-.player-controls {
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .player-touch button,
