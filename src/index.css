@@ -74,6 +74,23 @@ video::cue {
     inset 0 -1px 0 rgba(255, 255, 255, 0.05);
 }
 
+/* Frosted glass bubble capsule for the mobile floating bottom navbar */
+.glass-mobile-bubble {
+  background: linear-gradient(
+    145deg,
+    rgba(28, 20, 44, 0.62),
+    rgba(14, 10, 24, 0.72) 55%,
+    rgba(32, 16, 54, 0.64)
+  );
+  -webkit-backdrop-filter: blur(28px) saturate(190%) brightness(0.86);
+  backdrop-filter: blur(28px) saturate(190%) brightness(0.86);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 42px -8px rgba(0, 0, 0, 0.8),
+    0 0 28px -8px rgba(168, 85, 247, 0.32);
+}
+
 /* Strong frosted glass for floating panels over busy imagery (search dropdown).
    Readability first: the gradient is dark-dominant at every stop (78-92%
    alpha) so no row sits over a near-transparent area, and the backdrop is
@@ -154,7 +171,8 @@ video::cue {
 /* No backdrop-filter support: fall back to a near-opaque dark surface. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-effect,
-  .glass-frosted {
+  .glass-frosted,
+  .glass-mobile-bubble {
     background: rgba(16, 14, 24, 0.94);
   }
 }
@@ -162,7 +180,8 @@ video::cue {
 /* User asked the OS for less transparency: drop the blur, keep readability. */
 @media (prefers-reduced-transparency: reduce) {
   .glass-effect,
-  .glass-frosted {
+  .glass-frosted,
+  .glass-mobile-bubble {
     background: rgba(16, 14, 24, 0.95);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

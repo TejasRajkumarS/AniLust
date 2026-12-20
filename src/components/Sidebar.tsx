@@ -111,29 +111,36 @@ const Sidebar: React.FC<SidebarProps> = ({ showToast }) => {
         </aside>
       )}
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-[100] bg-[#090710]/90 backdrop-blur-xl border-t border-white/10 px-3 sm:px-6 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2.5 flex items-center justify-around shadow-[0_-12px_40px_rgba(0,0,0,0.7)]"
-      >
-        {MOBILE_NAV_ITEMS.map(item => (
-          <Link
-            key={item.path}
-            to={item.path}
-            className={`flex flex-col items-center gap-1.5 px-3 py-2 transition-all ${
-              isActive(item.path) ? 'text-primary scale-110' : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <span className={`material-symbols-outlined !text-2xl ${isActive(item.path) ? 'fill-1' : ''}`}>
-              {item.icon}
-            </span>
-            <span className="text-[9px] font-black uppercase tracking-widest">{item.name}</span>
-            {isActive(item.path) && (
-              <div className="size-1 bg-primary rounded-full animate-pulse mt-0.5" />
-            )}
-          </Link>
-        ))}
-      </nav>
+      {/* Mobile Floating Frosted Bubble Bottom Navigation */}
+      <div className="md:hidden pointer-events-none fixed inset-x-0 bottom-[max(0.85rem,env(safe-area-inset-bottom))] z-[100] px-4 flex justify-center">
+        <nav
+          aria-label="Mobile navigation"
+          className="pointer-events-auto glass-mobile-bubble w-full max-w-[380px] rounded-full border border-white/20 p-1.5 flex items-center justify-between gap-1"
+        >
+          {MOBILE_NAV_ITEMS.map(item => {
+            const active = isActive(item.path);
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                aria-current={active ? 'page' : undefined}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 rounded-full py-2 px-2 transition-all ${
+                  active
+                    ? 'bg-primary/25 border border-primary/45 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_16px_rgba(168,85,247,0.3)]'
+                    : 'border border-transparent text-slate-300 hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                <span className={`material-symbols-outlined !text-[21px] ${active ? 'fill-1 text-primary' : ''}`}>
+                  {item.icon}
+                </span>
+                <span className="text-[9px] font-black uppercase tracking-widest leading-none">
+                  {item.name}
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
     </>
   );
 };
