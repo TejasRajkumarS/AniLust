@@ -239,18 +239,29 @@ const Home: React.FC<HomeProps> = ({ showToast }) => {
           aria-label="Trending Spotlight"
           onMouseEnter={() => setHeroPaused(true)}
           onMouseLeave={() => setHeroPaused(false)}
-          className="relative min-h-[430px] md:min-h-[440px] md:h-[58vh] md:max-h-[580px] w-full group overflow-hidden"
+          className="relative min-h-[490px] md:min-h-[440px] md:h-[58vh] md:max-h-[580px] w-full group overflow-hidden"
         >
+          {/* Mobile portrait key visual (full poster) + Desktop wide banner */}
           <div
-            className="absolute inset-0 bg-cover bg-center transition-transform duration-[10s] ease-linear md:group-hover:scale-105"
+            className="md:hidden absolute inset-0 bg-cover bg-top"
+            style={{
+              backgroundImage: `url(${featured.image || featured.cover})`,
+            }}
+          />
+          <div
+            className="hidden md:block absolute inset-0 bg-cover bg-center transition-transform duration-[10s] ease-linear md:group-hover:scale-105"
             style={{
               backgroundImage: `url(${featured.cover || featured.image})`,
             }}
           />
-          {/* Mobile vertical dark vignette + Desktop left atmospheric scrim */}
+          {/* Mobile bottom-weighted scrim so upper poster art stays clear + Desktop left atmospheric scrim */}
           <div
             aria-hidden="true"
-            className="md:hidden absolute inset-0 bg-gradient-to-t from-background-dark via-background-dark/80 to-background-dark/25"
+            className="md:hidden absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to top, #050505 18%, rgba(5,5,5,0.82) 44%, rgba(5,5,5,0.22) 72%, rgba(5,5,5,0.05) 100%)',
+            }}
           />
           <div
             aria-hidden="true"
