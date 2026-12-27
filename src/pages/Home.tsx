@@ -7,7 +7,7 @@ import AnimeCard from '../components/AnimeCard';
 import { TopTrendingPanel } from '../components/TopTrendingPanel';
 import { Link } from 'react-router-dom';
 import { readJSON, writeJSON } from '../utils/storage';
-import { getProgress, formatPlaybackTime, progressRatio, isNearlyFinished } from '../utils/playback';
+import { getProgress, clearProgress, formatPlaybackTime, progressRatio, isNearlyFinished } from '../utils/playback';
 
 interface HomeProps {
   showToast: (msg: string) => void;
@@ -19,7 +19,7 @@ const GENRES = [
   "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller"
 ];
 
-const Home: React.FC<HomeProps> = () => {
+const Home: React.FC<HomeProps> = ({ showToast }) => {
   const [trending, setTrending] = useState<Anime[]>([]);
   const [recent, setRecent] = useState<Anime[]>([]);
   const [genreResults, setGenreResults] = useState<Anime[]>([]);
@@ -148,6 +148,28 @@ const Home: React.FC<HomeProps> = () => {
     };
     fetchGenre();
   }, [selectedGenre]);
+
+  const removeContinueWatching = useCallback(
+    (id: string | number) => {
+      const idStr = String(id);
+      const history = readJSON<Record<string, string[]>>('anime_history', {});
+      if (idStr in history) {
+        delete history[idStr];
+        writeJSON('anime_history', history);
+      }
+      const order = readJSON<string[]>('anime_history_order', []);
+      if (order.length > 0) {
+        writeJSON(
+          'anime_history_order',
+          order.filter(item => String(item) !== idStr)
+        );
+      }
+      clearProgress(id);
+      setContinueWatching(prev => prev.filter(item => String(item.id) !== idStr));
+      showToast('Removed from Continue Watching');
+    },
+    [showToast]
+  );
 
   const slides = useMemo(() => {
     const source = selectedGenre && genreResults.length > 0 ? genreResults : trending;
@@ -402,45 +424,64 @@ const Home: React.FC<HomeProps> = () => {
                     Continue Watching
                   </h2>
                   <div className="flex gap-4 md:gap-5 overflow-x-auto hide-scrollbar pb-3">
-                    {continueWatching.map(anime => (
-                      <Link
-                        key={anime.id}
-                        to={anime.lastEp ? `/watch/${encodeURIComponent(anime.lastEp.id)}?animeId=${anime.id}` : `/info/${anime.id}`}
-                        className="flex-none w-56 sm:w-64 md:w-72 group relative overflow-hidden rounded-2xl border border-white/5 bg-card-dark focus:ring-4 focus:ring-primary outline-none"
-                      >
-                        <div className="aspect-video relative overflow-hidden">
-                          <img src={anime.image} alt="" className="w-full h-full object-cover opacity-70 group-hover:scale-110 transition-transform duration-700" loading="lazy" />
-                          <div className="absolute inset-0 flex items-center justify-center">
-                            <div className="size-11 sm:size-12 rounded-full bg-primary/30 backdrop-blur-md border border-primary/50 flex items-center justify-center opacity-85 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                              <span className="material-symbols-outlined text-white !text-2xl">play_arrow</span>
+                    {continueWatching.map(anime => {
+                      const title =
+                        typeof anime.title === 'string'
+                          ? anime.title
+                          : anime.title.english || anime.title.romaji;
+                      return (
+                        <div
+                          key={anime.id}
+                          className="flex-none w-56 sm:w-64 md:w-72 group relative overflow-hidden rounded-2xl border border-white/5 bg-card-dark"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => removeContinueWatching(anime.id)}
+                            aria-label={`Remove ${title} from Continue Watching`}
+                            title="Remove from Continue Watching"
+                            className="absolute top-2 right-2 z-20 flex size-7 items-center justify-center rounded-full border border-white/15 bg-black/75 text-slate-300 hover:bg-red-500/80 hover:border-red-400 hover:text-white backdrop-blur-md transition-all opacity-90 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            <span className="material-symbols-outlined !text-base" aria-hidden="true">close</span>
+                          </button>
+                          <Link
+                            to={anime.lastEp ? `/watch/${encodeURIComponent(anime.lastEp.id)}?animeId=${anime.id}` : `/info/${anime.id}`}
+                            className="block focus:ring-4 focus:ring-primary outline-none rounded-2xl"
+                          >
+                            <div className="aspect-video relative overflow-hidden">
+                              <img src={anime.image} alt="" className="w-full h-full object-cover opacity-70 group-hover:scale-110 transition-transform duration-700" loading="lazy" />
+                              <div className="absolute inset-0 flex items-center justify-center">
+                                <div className="size-11 sm:size-12 rounded-full bg-primary/30 backdrop-blur-md border border-primary/50 flex items-center justify-center opacity-85 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                                  <span className="material-symbols-outlined text-white !text-2xl">play_arrow</span>
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                        </div>
-                        <div className="p-3 md:p-4">
-                          <h4 className="text-white font-black truncate text-xs md:text-sm">{typeof anime.title === 'string' ? anime.title : anime.title.english || anime.title.romaji}</h4>
-                          <div className="flex items-center justify-between gap-2 mt-1">
-                            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest truncate">
-                              Episode {anime.lastEp?.number || '?'}
-                              {anime.lastPlayback && anime.lastPlayback.duration > 0 && (
-                                <> · {formatPlaybackTime(anime.lastPlayback.position)} / {formatPlaybackTime(anime.lastPlayback.duration)}</>
-                              )}
-                            </p>
-                            {anime.lastPlaybackFinished ? (
-                              <span className="text-[9px] font-black uppercase tracking-widest text-green-400 bg-green-500/10 border border-green-500/20 px-1.5 py-0.5 rounded shrink-0">
-                                Watched
-                              </span>
-                            ) : anime.lastPlayback && (
-                              <span className="text-[9px] font-black uppercase tracking-widest text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded shrink-0">
-                                Resume
-                              </span>
+                            <div className="p-3 md:p-4">
+                              <h4 className="text-white font-black truncate text-xs md:text-sm">{title}</h4>
+                              <div className="flex items-center justify-between gap-2 mt-1">
+                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest truncate">
+                                  Episode {anime.lastEp?.number || '?'}
+                                  {anime.lastPlayback && anime.lastPlayback.duration > 0 && (
+                                    <> · {formatPlaybackTime(anime.lastPlayback.position)} / {formatPlaybackTime(anime.lastPlayback.duration)}</>
+                                  )}
+                                </p>
+                                {anime.lastPlaybackFinished ? (
+                                  <span className="text-[9px] font-black uppercase tracking-widest text-green-400 bg-green-500/10 border border-green-500/20 px-1.5 py-0.5 rounded shrink-0">
+                                    Watched
+                                  </span>
+                                ) : anime.lastPlayback && (
+                                  <span className="text-[9px] font-black uppercase tracking-widest text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded shrink-0">
+                                    Resume
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {anime.progressPercent != null && (
+                              <div className="absolute bottom-0 left-0 h-1 bg-primary transition-all duration-700" style={{ width: `${anime.progressPercent}%` }}></div>
                             )}
-                          </div>
+                          </Link>
                         </div>
-                        {anime.progressPercent != null && (
-                          <div className="absolute bottom-0 left-0 h-1 bg-primary transition-all duration-700" style={{ width: `${anime.progressPercent}%` }}></div>
-                        )}
-                      </Link>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}
