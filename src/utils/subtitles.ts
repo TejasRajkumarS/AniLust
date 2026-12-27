@@ -95,9 +95,42 @@ function parseAssTime(raw: string): { seconds: number; vtt: string } | null {
   return { seconds: totalSeconds, vtt };
 }
 
-function cleanAssText(rawText: string): { text: string; isTopAligned: boolean } {
-  // Top alignment tags (\an7, \an8, \an9)
+const NAMED_ENTITIES: Record<string, string> = {
+  apos: "'",
+  quot: '"',
+  rsquo: '’',
+  lsquo: '‘',
+  rdquo: '”',
+  ldquo: '“',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
+  nbsp: ' ',
+};
+
+/** Decodes HTML entities that upstream WebVTT/SRT generators leave encoded (e.g. `&#39;`). */
+export function decodeSubtitleEntities(input: string): string {
+  return input.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (full, entity: string) => {
+    const lower = entity.toLowerCase();
+    if (NAMED_ENTITIES[lower]) return NAMED_ENTITIES[lower];
+    if (lower === 'amp') return '&';
+    if (lower.startsWith('#x')) {
+      const cp = parseInt(lower.slice(2), 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+    }
+    if (lower.startsWith('#')) {
+      const cp = parseInt(lower.slice(1), 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+    }
+    return full;
+  });
+}
+
+function cleanAssText(rawText: string): { text: string; lineSetting: string } {
+  // Alignment tags: top (\an7,8,9), middle (\an4,5,6), bottom (default)
   const isTopAligned = /\{[^}]*\\an[789]\b/.test(rawText);
+  const isMidAligned = !isTopAligned && /\{[^}]*\\an[456]\b/.test(rawText);
+  const lineSetting = isTopAligned ? ' line:10%' : isMidAligned ? ' line:50%' : '';
 
   // Strip ASS vector drawing mode segments (`{\p1}...{\p0}` or `{\p1}...` to end)
   let text = rawText.replace(/\{[^}]*\\p[1-9]\d*[^}]*\}[\s\S]*?(?=\{[^}]*\\p0[^}]*\}|$)/g, '');
@@ -112,18 +145,19 @@ function cleanAssText(rawText: string): { text: string; isTopAligned: boolean } 
     .replace(/\{\\u0\}/gi, '</u>')
     .replace(/\{[^}]*\}/g, '');
 
-  text = text
-    .replace(/\\N/g, '\n')
-    .replace(/\\n/g, '\n')
-    .replace(/\\h/g, ' ')
-    .replace(/\r/g, '')
-    .trim();
+  text = decodeSubtitleEntities(
+    text
+      .replace(/\\N/g, '\n')
+      .replace(/\\n/g, '\n')
+      .replace(/\\h/g, ' ')
+      .replace(/\r/g, '')
+  ).trim();
 
   // Remove lines that are purely empty or residual formatting tags
   const strippedPlain = text.replace(/<\/?[ibu]>/g, '').trim();
-  if (!strippedPlain) return { text: '', isTopAligned };
+  if (!strippedPlain) return { text: '', lineSetting };
 
-  return { text, isTopAligned };
+  return { text, lineSetting };
 }
 
 function convertAssToWebVTT(assContent: string): string | null {
@@ -175,7 +209,7 @@ function convertAssToWebVTT(assContent: string): string | null {
     const endParsed = parseAssTime(parts[endCol] || '');
     if (!startParsed || !endParsed || endParsed.seconds <= startParsed.seconds) continue;
 
-    const { text, isTopAligned } = cleanAssText(parts[textCol] || '');
+    const { text, lineSetting } = cleanAssText(parts[textCol] || '');
     if (!text) continue;
 
     cues.push({
@@ -183,7 +217,7 @@ function convertAssToWebVTT(assContent: string): string | null {
       startVtt: startParsed.vtt,
       endVtt: endParsed.vtt,
       text,
-      settings: isTopAligned ? ' line:10%' : '',
+      settings: lineSetting,
     });
   }
 
@@ -199,13 +233,30 @@ function convertAssToWebVTT(assContent: string): string | null {
 }
 
 function convertSrtToWebVTT(srtContent: string): string | null {
-  const converted = srtContent
+  const converted = decodeSubtitleEntities(srtContent)
     .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
     .trim();
   if (!/\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}\.\d{3}/.test(converted)) {
     return null;
   }
   return `WEBVTT\n\n${converted}\n`;
+}
+
+/** Normalizes upstream WebVTT cue text (decodes entities, cleans VTT tags cleanly). */
+function normalizeWebVtt(vttContent: string): string {
+  const lines = vttContent.split('\n');
+  const normalized = lines.map(line => {
+    if (
+      /^WEBVTT\b/i.test(line) ||
+      /^\d{2,}:\d{2}(?::\d{2})?\.\d{3}\s*-->/.test(line) ||
+      /^NOTE\b/i.test(line) ||
+      /^STYLE\b/i.test(line)
+    ) {
+      return line;
+    }
+    return decodeSubtitleEntities(line);
+  });
+  return `${normalized.join('\n')}\n`;
 }
 
 /**
@@ -222,7 +273,7 @@ export function convertSubtitleToWebVTT(rawText: string): string | null {
     if (/NOTE\s+This is a thumbnail VTT/i.test(text) || /#xywh=\d+,\d+,\d+,\d+/i.test(text)) {
       return null;
     }
-    return `${text}\n`;
+    return normalizeWebVtt(text);
   }
 
   // Detect ASS / SSA

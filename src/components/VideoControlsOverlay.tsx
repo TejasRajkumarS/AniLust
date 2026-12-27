@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SkipRange } from '../types';
 import { formatPlaybackTime } from '../utils/playback';
+import type { SubtitlePosition, SubtitleSize, SubtitleStyle } from './SubtitleOverlay';
 
 export interface PlayerQualityOption {
   index: number;
@@ -36,6 +37,12 @@ interface VideoControlsOverlayProps {
   activeSubKey: string;
   onSelectSubKey: (key: string) => void;
   onToggleCaptions: () => void;
+  subSize: SubtitleSize;
+  onSubSizeChange: (size: SubtitleSize) => void;
+  subStyle: SubtitleStyle;
+  onSubStyleChange: (style: SubtitleStyle) => void;
+  subPosition: SubtitlePosition;
+  onSubPositionChange: (pos: SubtitlePosition) => void;
   introRange?: SkipRange | null;
   outroRange?: SkipRange | null;
   settingsOpen: boolean;
@@ -79,6 +86,12 @@ export const VideoControlsOverlay: React.FC<VideoControlsOverlayProps> = ({
   activeSubKey,
   onSelectSubKey,
   onToggleCaptions,
+  subSize,
+  onSubSizeChange,
+  subStyle,
+  onSubStyleChange,
+  subPosition,
+  onSubPositionChange,
   introRange,
   outroRange,
   settingsOpen,
@@ -224,9 +237,9 @@ export const VideoControlsOverlay: React.FC<VideoControlsOverlayProps> = ({
             onTogglePlay();
           }}
           aria-label="Play video"
-          className="absolute inset-0 z-10 m-auto flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full border border-primary/40 bg-black/75 text-white shadow-[0_0_30px_rgba(168,85,247,0.45)] backdrop-blur-md transition-transform hover:scale-105 hover:bg-primary active:scale-95"
+          className="absolute inset-0 z-10 m-auto flex h-11 w-11 sm:h-16 sm:w-16 items-center justify-center rounded-full border border-primary/40 bg-black/65 text-white shadow-[0_0_24px_rgba(168,85,247,0.45)] backdrop-blur-md transition-transform hover:scale-105 hover:bg-primary active:scale-95"
         >
-          <span className="material-symbols-outlined text-3xl sm:text-4xl translate-x-0.5">
+          <span className="material-symbols-outlined text-2xl sm:text-4xl translate-x-0.5">
             play_arrow
           </span>
         </button>
@@ -236,7 +249,7 @@ export const VideoControlsOverlay: React.FC<VideoControlsOverlayProps> = ({
       <div
         onClick={e => e.stopPropagation()}
         onPointerMove={onUserActivity}
-        className={`absolute inset-x-0 bottom-0 z-20 px-2.5 sm:px-4 pb-2.5 sm:pb-3.5 pt-2 transition-all duration-200 ${
+        className={`absolute inset-x-0 bottom-0 z-20 px-2.5 sm:px-4 pb-2 sm:pb-3.5 pt-1.5 transition-all duration-200 ${
           shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
         }`}
       >
@@ -256,7 +269,7 @@ export const VideoControlsOverlay: React.FC<VideoControlsOverlayProps> = ({
             if (!isScrubbing) setHoverState(null);
           }}
           onKeyDown={handleSeekKeyDown}
-          className="group/seek relative mb-2 flex h-5 w-full cursor-pointer items-center touch-none select-none focus:outline-none"
+          className="group/seek relative mb-1 sm:mb-2 flex h-4 sm:h-5 w-full cursor-pointer items-center touch-none select-none focus:outline-none"
         >
           {hoverState && safeDuration > 0 && (
             <div
@@ -600,6 +613,86 @@ export const VideoControlsOverlay: React.FC<VideoControlsOverlayProps> = ({
                           </button>
                         ))
                       )}
+
+                      <div className="mt-2.5 pt-2.5 border-t border-white/10 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-white/55">
+                            Size
+                          </span>
+                          <div className="flex items-center gap-1 rounded-lg bg-white/5 p-0.5">
+                            {([
+                              { id: 'sm', label: 'S' },
+                              { id: 'md', label: 'M' },
+                              { id: 'lg', label: 'L' },
+                            ] as const).map(opt => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onSubSizeChange(opt.id)}
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                  subSize === opt.id
+                                    ? 'bg-primary text-white'
+                                    : 'text-white/60 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-white/55">
+                            Style
+                          </span>
+                          <div className="flex items-center gap-1 rounded-lg bg-white/5 p-0.5">
+                            {([
+                              { id: 'outline', label: 'Edge' },
+                              { id: 'glass', label: 'Glass' },
+                              { id: 'box', label: 'Box' },
+                            ] as const).map(opt => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onSubStyleChange(opt.id)}
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
+                                  subStyle === opt.id
+                                    ? 'bg-primary text-white'
+                                    : 'text-white/60 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-white/55">
+                            Place
+                          </span>
+                          <div className="flex items-center gap-1 rounded-lg bg-white/5 p-0.5">
+                            {([
+                              { id: 'low', label: 'Low' },
+                              { id: 'mid', label: 'Mid' },
+                              { id: 'high', label: 'High' },
+                            ] as const).map(opt => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onSubPositionChange(opt.id)}
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
+                                  subPosition === opt.id
+                                    ? 'bg-primary text-white'
+                                    : 'text-white/60 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
                     </>
                   )}
                 </div>

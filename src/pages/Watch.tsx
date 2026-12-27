@@ -13,6 +13,12 @@ import {
   PlayerQualityOption,
   PlayerSubtitleOption,
 } from '../components/VideoControlsOverlay';
+import {
+  SubtitleOverlay,
+  SubtitlePosition,
+  SubtitleSize,
+  SubtitleStyle,
+} from '../components/SubtitleOverlay';
 import { WatchShortcutsModal } from '../components/WatchShortcutsModal';
 import {
   getProgress,
@@ -97,8 +103,12 @@ const Watch: React.FC = () => {
   const [muted, setMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPip, setIsPip] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [subSize, setSubSize] = useState<SubtitleSize>(() => readJSON<SubtitleSize>('anilust_sub_size', 'md'));
+  const [subStyle, setSubStyle] = useState<SubtitleStyle>(() => readJSON<SubtitleStyle>('anilust_sub_style', 'outline'));
+  const [subPosition, setSubPosition] = useState<SubtitlePosition>(() => readJSON<SubtitlePosition>('anilust_sub_pos', 'mid'));
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
@@ -366,7 +376,7 @@ const Watch: React.FC = () => {
           const best = pickDefaultSubtitleIndex(mapped);
           setActiveHlsSub(best);
           hls.subtitleTrack = best;
-          hls.subtitleDisplay = best >= 0;
+          hls.subtitleDisplay = Boolean(document.pictureInPictureElement) && best >= 0;
         };
         hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, handleHlsSubTracks);
         hls.on(Hls.Events.ERROR, (_evt, data) => {
@@ -492,10 +502,30 @@ const Watch: React.FC = () => {
     };
   }, [stream, loadConvertedSubtitle]);
 
-  // Explicitly activate the selected converted <track> on the <video> element
+  // Explicitly activate the selected converted <track> on the <video> element.
+  // Keep mode = 'hidden' so SubtitleOverlay draws custom crisp captions without
+  // browser box overlap, switching to native 'showing' during Picture-in-Picture.
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || hlsSubTracks.length > 0) return;
+    if (!video) return;
+
+    const onEnterPip = () => setIsPip(true);
+    const onLeavePip = () => setIsPip(false);
+    video.addEventListener('enterpictureinpicture', onEnterPip);
+    video.addEventListener('leavepictureinpicture', onLeavePip);
+    return () => {
+      video.removeEventListener('enterpictureinpicture', onEnterPip);
+      video.removeEventListener('leavepictureinpicture', onLeavePip);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (hlsSubTracks.length > 0 && hlsRef.current) {
+      hlsRef.current.subtitleDisplay = isPip && activeHlsSub >= 0;
+      return;
+    }
+    const video = videoRef.current;
+    if (!video) return;
 
     const syncModes = () => {
       const trackEls = video.querySelectorAll('track[data-sub-index]');
@@ -503,7 +533,8 @@ const Watch: React.FC = () => {
         const trackEl = el as HTMLTrackElement;
         const idx = Number(trackEl.getAttribute('data-sub-index'));
         if (trackEl.track) {
-          trackEl.track.mode = idx === activeSubIndex ? 'showing' : 'disabled';
+          trackEl.track.mode =
+            idx === activeSubIndex ? (isPip ? 'showing' : 'hidden') : 'disabled';
         }
       });
     };
@@ -516,19 +547,34 @@ const Watch: React.FC = () => {
       window.clearTimeout(timer);
       textTracks?.removeEventListener?.('addtrack', syncModes);
     };
-  }, [convertedSubs, activeSubIndex, hlsSubTracks.length]);
+  }, [convertedSubs, activeSubIndex, hlsSubTracks.length, activeHlsSub, isPip]);
 
   const handleSubtitleSelect = (idx: number) => {
     if (hlsSubTracks.length > 0 && hlsRef.current) {
       setActiveHlsSub(idx);
       hlsRef.current.subtitleTrack = idx;
-      hlsRef.current.subtitleDisplay = idx >= 0;
+      hlsRef.current.subtitleDisplay = isPip && idx >= 0;
       return;
     }
     setActiveSubIndex(idx);
     if (idx >= 0) {
       loadConvertedSubtitle(idx);
     }
+  };
+
+  const handleSubSizeChange = (size: SubtitleSize) => {
+    setSubSize(size);
+    writeJSON('anilust_sub_size', size);
+  };
+
+  const handleSubStyleChange = (style: SubtitleStyle) => {
+    setSubStyle(style);
+    writeJSON('anilust_sub_style', style);
+  };
+
+  const handleSubPositionChange = (pos: SubtitlePosition) => {
+    setSubPosition(pos);
+    writeJSON('anilust_sub_pos', pos);
   };
 
   const handleQualityChange = (levelIndex: number) => {
@@ -1288,11 +1334,23 @@ const Watch: React.FC = () => {
                       src={blobUrl}
                       label={sub.label || sub.lang || `Track ${idx + 1}`}
                       srcLang={sub.lang || 'en'}
-                      default={idx === activeSubIndex}
                     />
                   );
                 })}
             </video>
+
+            {!loading && !error && !isPip && (
+              <SubtitleOverlay
+                videoRef={videoRef}
+                active={activeSubKey !== 'off'}
+                controlsVisible={controlsVisible || !isPlaying || settingsOpen}
+                isFullscreen={isFullscreen}
+                size={subSize}
+                styleMode={subStyle}
+                position={subPosition}
+                syncKey={`${episodeId}-${activeSubKey}-${Object.keys(convertedSubs).join(',')}-${hlsSubTracks.length}`}
+              />
+            )}
 
             {!loading && !error && (
               <VideoControlsOverlay
@@ -1318,6 +1376,12 @@ const Watch: React.FC = () => {
                 activeSubKey={activeSubKey}
                 onSelectSubKey={handleSelectSubKey}
                 onToggleCaptions={handleToggleCaptions}
+                subSize={subSize}
+                onSubSizeChange={handleSubSizeChange}
+                subStyle={subStyle}
+                onSubStyleChange={handleSubStyleChange}
+                subPosition={subPosition}
+                onSubPositionChange={handleSubPositionChange}
                 introRange={skipRanges.intro}
                 outroRange={skipRanges.outro}
                 settingsOpen={settingsOpen}
