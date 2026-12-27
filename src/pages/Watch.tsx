@@ -105,6 +105,8 @@ const Watch: React.FC = () => {
   const hlsRef = useRef<Hls | null>(null);
   const subBlobUrlsRef = useRef<Record<number, string>>({});
   const subAbortRef = useRef<AbortController | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const streamReqSeqRef = useRef<number>(0);
   const hideControlsTimerRef = useRef<number | null>(null);
   const lastPointerTypeRef = useRef<string>('mouse');
   const autoPlayTriggeredForRef = useRef<StreamData | null>(null);
@@ -230,8 +232,14 @@ const Watch: React.FC = () => {
     };
   }, [animeId, episodeId]);
 
-  // Resolve the actual video stream + available servers for the current episode
+  // Resolve video stream immediately; fetch backup server list concurrently without blocking start
   const loadStream = useCallback(async (providerOverride?: string) => {
+    streamAbortRef.current?.abort();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+    const reqSeq = ++streamReqSeqRef.current;
+    const isStale = () => controller.signal.aborted || reqSeq !== streamReqSeqRef.current;
+
     if (!animeId) {
       setError('Invalid episode URL: missing anime ID.');
       setLoading(false);
@@ -244,20 +252,33 @@ const Watch: React.FC = () => {
       setSelectedQuality(-1);
 
       const providerToUse = providerOverride ?? activeProvider;
-      const [streamRes, serversRes] = await Promise.allSettled([
-        anirakuService.getStream(animeId, episodeNumber, lang, providerToUse || undefined),
-        anirakuService.getServers(animeId, episodeNumber, lang),
-      ]);
+      const serversPromise = anirakuService
+        .getServers(animeId, episodeNumber, lang, controller.signal)
+        .then(serverList => {
+          if (!isStale()) setServers(serverList);
+          return serverList;
+        })
+        .catch(() => [] as EpisodeServer[]);
 
-      if (serversRes.status === 'fulfilled') {
-        setServers(serversRes.value);
-      }
+      const streamPromise = anirakuService.getStream(
+        animeId,
+        episodeNumber,
+        lang,
+        providerToUse || undefined,
+        controller.signal
+      );
 
-      if (streamRes.status === 'rejected') {
-        // If primary getStream failed, try falling back to the first available server's pre-resolved sources
-        if (serversRes.status === 'fulfilled') {
-          const fallback = serversRes.value.find(s => s.sources && s.sources.length > 0);
-          if (fallback && fallback.sources) {
+      let data: StreamData | null = null;
+      try {
+        data = await streamPromise;
+      } catch (streamErr) {
+        if (isStale()) return;
+        // Primary stream failed — wait for servers list to try pre-resolved fallback sources
+        try {
+          const serverList = await serversPromise;
+          if (isStale()) return;
+          const fallback = serverList.find(s => s.sources && s.sources.length > 0);
+          if (fallback?.sources?.length) {
             setStream({
               headers: fallback.headers || {},
               sources: fallback.sources,
@@ -268,26 +289,32 @@ const Watch: React.FC = () => {
             recordHistory();
             return;
           }
+        } catch {
+          // Ignore server fallback failure; surface primary stream error below
         }
-        throw streamRes.reason;
+        throw streamErr;
       }
 
-      const data = streamRes.value;
+      if (isStale()) return;
       if (!data.sources.length) throw new Error('No playable sources returned');
       setStream(data);
       recordHistory();
     } catch (err) {
+      if (isStale() || (err as { name?: string })?.name === 'AbortError') return;
       console.error('[Watch] Stream failed:', err);
       setStream(null);
       setError(err instanceof Error ? err.message : 'Unable to resolve stream. The streaming provider may be temporarily unavailable.');
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }, [animeId, episodeNumber, lang, activeProvider, recordHistory]);
 
   useEffect(() => {
     setActiveProvider('');
     loadStream('');
+    return () => {
+      streamAbortRef.current?.abort();
+    };
   }, [animeId, episodeNumber, lang]);
 
   // Attach HLS to the video element when a new stream resolves
@@ -379,6 +406,8 @@ const Watch: React.FC = () => {
       setActiveHlsSub(-1);
       hlsRef.current?.destroy();
       hlsRef.current = null;
+      video.removeAttribute('src');
+      video.load();
     };
   }, [stream]);
 
@@ -436,10 +465,13 @@ const Watch: React.FC = () => {
   // Reset & convert the default subtitle track whenever a new stream resolves
   useEffect(() => {
     const revokeBlobs = () => {
-      Object.keys(subBlobUrlsRef.current).forEach(key => {
-        URL.revokeObjectURL(subBlobUrlsRef.current[Number(key)]);
-      });
+      const urls = Object.values(subBlobUrlsRef.current) as string[];
       subBlobUrlsRef.current = {};
+      if (urls.length > 0) {
+        window.setTimeout(() => {
+          urls.forEach(u => URL.revokeObjectURL(u));
+        }, 500);
+      }
     };
 
     subAbortRef.current?.abort();

@@ -45,6 +45,7 @@ const Home: React.FC<HomeProps> = ({ showToast }) => {
 
   const fetchData = useCallback(async () => {
     try {
+      anirakuService.prewarmBackend();
       if (trendingCountRef.current === 0) setLoading(true);
       setFeedError(false);
 

@@ -372,7 +372,17 @@ async function fetchAnilistInfoFallback(id: string | number): Promise<Anime> {
   }
 }
 
+let lastPrewarmAt = 0;
+
 export const anirakuService = {
+  /** Fire-and-forget ping to wake a sleeping backend (deduplicated per 5 min). */
+  prewarmBackend: () => {
+    if (!API_CONFIG.health) return;
+    const now = Date.now();
+    if (now - lastPrewarmAt < 5 * 60 * 1000) return;
+    lastPrewarmAt = now;
+    fetch(API_CONFIG.health, { mode: 'cors' }).catch(() => {});
+  },
   // ========== CATALOG ==========
 
   /** Fast direct AniList metadata lookup (no backend dependency). */
@@ -687,7 +697,7 @@ export const anirakuService = {
   // ========== STREAMING ==========
 
   // POST /api/v1/stream (via backend proxy)
-  getStream: async (animeId: number, episode: number, lang: 'sub' | 'dub' = 'sub', provider?: string): Promise<StreamData> => {
+  getStream: async (animeId: number, episode: number, lang: 'sub' | 'dub' = 'sub', provider?: string, signal?: AbortSignal): Promise<StreamData> => {
     requireBackend('Episode playback');
     let res: Response;
     try {
@@ -695,8 +705,10 @@ export const anirakuService = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ animeId, episode, lang, provider: provider || '', refresh: false }),
+        signal,
       }, 45000);
     } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') throw err;
       throw new Error(describeFailure(err));
     }
 
@@ -717,13 +729,13 @@ export const anirakuService = {
   },
 
   // GET /api/v1/servers (via backend proxy)
-  getServers: async (animeId: number, episode: number, lang: 'sub' | 'dub' = 'sub'): Promise<EpisodeServer[]> => {
+  getServers: async (animeId: number, episode: number, lang: 'sub' | 'dub' = 'sub', signal?: AbortSignal): Promise<EpisodeServer[]> => {
     requireBackend('Episode servers');
     const url = new URL(`${API_CONFIG.aniraku}/servers`);
     url.searchParams.set('animeId', String(animeId));
     url.searchParams.set('episode', String(episode));
     url.searchParams.set('lang', lang);
-    const data: AnirakuServer[] = await fetchJson(url.toString(), {}, 25000);
+    const data: AnirakuServer[] = await fetchJson(url.toString(), { signal }, 25000);
 
     return data.map(s => {
       const headers = s.headers || {};
