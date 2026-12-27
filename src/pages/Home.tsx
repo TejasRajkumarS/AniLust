@@ -1,8 +1,10 @@
 
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import DOMPurify from 'dompurify';
 import { anirakuService } from '../services/anirakuService';
 import { Anime } from '../types';
 import AnimeCard from '../components/AnimeCard';
+import { TopTrendingPanel } from '../components/TopTrendingPanel';
 import { Link } from 'react-router-dom';
 import { readJSON, writeJSON } from '../utils/storage';
 import { getProgress, formatPlaybackTime, progressRatio, isNearlyFinished } from '../utils/playback';
@@ -26,6 +28,8 @@ const Home: React.FC<HomeProps> = () => {
   const [feedError, setFeedError] = useState(false);
   const [genreLoading, setGenreLoading] = useState(false);
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
 
   useEffect(() => {
     const cachedTrending = readJSON<Anime[]>('cache_trending_v2', []);
@@ -145,6 +149,37 @@ const Home: React.FC<HomeProps> = () => {
     fetchGenre();
   }, [selectedGenre]);
 
+  const slides = useMemo(() => {
+    const source = selectedGenre && genreResults.length > 0 ? genreResults : trending;
+    return source.slice(0, 8);
+  }, [selectedGenre, genreResults, trending]);
+
+  useEffect(() => {
+    setHeroIndex(0);
+  }, [selectedGenre]);
+
+  useEffect(() => {
+    if (slides.length <= 1 || heroPaused) return;
+    const timer = window.setInterval(() => {
+      setHeroIndex(prev => (prev + 1) % slides.length);
+    }, 7000);
+    return () => window.clearInterval(timer);
+  }, [slides.length, heroPaused]);
+
+  const featured = slides.length > 0 ? slides[heroIndex % slides.length] : null;
+  const featuredTitle = featured ? (typeof featured.title === 'string' ? featured.title : featured.title.english || featured.title.romaji) : '';
+  const featuredDescription = useMemo(() => {
+    if (!featured?.description) return '';
+    const cleaned = featured.description.replace(/<br\s*\/?>/gi, ' ');
+    return DOMPurify.sanitize(cleaned, { ALLOWED_TAGS: [] }).trim();
+  }, [featured?.description]);
+  const featuredScore = featured?.rating && featured.rating > 0 ? (featured.rating / 10).toFixed(1) : null;
+
+  const stepHero = (delta: number) => {
+    if (slides.length <= 1) return;
+    setHeroIndex(prev => (prev + delta + slides.length) % slides.length);
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center h-[70vh] gap-4">
@@ -174,44 +209,154 @@ const Home: React.FC<HomeProps> = () => {
     );
   }
 
-  const featured = selectedGenre && genreResults.length > 0 ? genreResults[0] : (trending.length > 0 ? trending[0] : null);
-
-  const featuredTitle = featured ? (typeof featured.title === 'string' ? featured.title : featured.title.english || featured.title.romaji) : '';
-
   return (
     <div className="pb-28 md:pb-20">
       {featured && (
         <section
           key={`banner-${featured.id}-${selectedGenre || 'trending'}`}
-          className="relative min-h-[380px] h-[54vh] sm:h-[60vh] max-h-[580px] w-full group overflow-hidden"
+          aria-label="Trending Spotlight"
+          onMouseEnter={() => setHeroPaused(true)}
+          onMouseLeave={() => setHeroPaused(false)}
+          className="relative min-h-[430px] md:min-h-[440px] md:h-[58vh] md:max-h-[580px] w-full group overflow-hidden"
         >
           <div
-            className="absolute inset-0 bg-cover bg-center transition-transform duration-[10s] ease-linear group-hover:scale-105"
+            className="absolute inset-0 bg-cover bg-center transition-transform duration-[10s] ease-linear md:group-hover:scale-105"
             style={{
-              backgroundImage: `linear-gradient(to right, rgba(5, 5, 5, 1) 5%, rgba(5, 5, 5, 0.55) 55%, rgba(5, 5, 5, 0.1) 100%), url(${featured.cover || featured.image})`
+              backgroundImage: `url(${featured.cover || featured.image})`,
             }}
-          ></div>
-          <div className="absolute inset-0 bg-gradient-to-t from-background-dark via-transparent to-transparent"></div>
+          />
+          {/* Mobile vertical dark vignette + Desktop left atmospheric scrim */}
+          <div
+            aria-hidden="true"
+            className="md:hidden absolute inset-0 bg-gradient-to-t from-background-dark via-background-dark/80 to-background-dark/25"
+          />
+          <div
+            aria-hidden="true"
+            className="hidden md:block absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to right, rgba(5,5,5,0.98) 6%, rgba(5,5,5,0.72) 45%, rgba(5,5,5,0.18) 100%)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-background-dark via-background-dark/40 to-transparent"
+          />
 
-          <div className="relative h-full flex flex-col justify-end md:justify-center px-4 sm:px-8 md:px-14 max-w-5xl z-10 animate-fade-in pb-14 md:pb-0">
-            <span className="text-primary font-black uppercase tracking-[0.3em] text-[10px] mb-2 sm:mb-3">{selectedGenre ? `${selectedGenre} Sector` : 'Trending Sector'}</span>
-            <h1 className="text-white text-2xl sm:text-4xl md:text-6xl font-black leading-tight tracking-tighter mb-5 md:mb-8 drop-shadow-2xl line-clamp-2">
+          {/* Slide Navigation Arrows on Laptop/Desktop */}
+          {slides.length > 1 && (
+            <div className="hidden md:flex items-center gap-2 absolute top-6 right-8 z-20">
+              <button
+                type="button"
+                onClick={() => stepHero(-1)}
+                aria-label="Previous featured anime"
+                className="flex size-9 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-white hover:border-primary/60 hover:bg-primary/20 backdrop-blur-md transition-colors"
+              >
+                <span className="material-symbols-outlined !text-xl">chevron_left</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => stepHero(1)}
+                aria-label="Next featured anime"
+                className="flex size-9 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-white hover:border-primary/60 hover:bg-primary/20 backdrop-blur-md transition-colors"
+              >
+                <span className="material-symbols-outlined !text-xl">chevron_right</span>
+              </button>
+            </div>
+          )}
+
+          {/* Hero Content Container */}
+          <div className="relative h-full min-h-[430px] md:min-h-0 flex flex-col justify-end md:justify-center items-center text-center md:items-start md:text-left px-4 sm:px-8 md:px-12 pb-12 md:pb-8 pt-10 max-w-3xl z-10 animate-fade-in">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-3">
+              <span className="rounded-md bg-primary/20 border border-primary/40 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-purple-200">
+                {selectedGenre ? `${selectedGenre} Sector` : 'Trending Sector'}
+              </span>
+              {featuredScore && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-black/60 border border-white/15 px-2 py-0.5 text-[11px] font-black text-amber-300 backdrop-blur-md">
+                  <span className="material-symbols-outlined !text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }} aria-hidden="true">
+                    star
+                  </span>
+                  {featuredScore}
+                </span>
+              )}
+              {featured.type && (
+                <span className="rounded-md bg-black/60 border border-white/15 px-2 py-0.5 text-[11px] font-bold uppercase text-slate-200 backdrop-blur-md">
+                  {featured.type}
+                </span>
+              )}
+              {featured.releaseDate && (
+                <span className="rounded-md bg-black/60 border border-white/15 px-2 py-0.5 text-[11px] font-bold text-slate-300 backdrop-blur-md">
+                  {featured.releaseDate}
+                </span>
+              )}
+            </div>
+
+            <h1 className="text-white text-2xl sm:text-4xl md:text-5xl lg:text-[3.35rem] font-black leading-[1.08] tracking-tight mb-3 drop-shadow-2xl line-clamp-2">
               {featuredTitle}
             </h1>
-            <div className="flex flex-wrap gap-3 sm:gap-4">
+
+            {featuredDescription && (
+              <p className="text-xs sm:text-sm text-slate-300/95 leading-relaxed line-clamp-3 max-w-xl mb-5">
+                {featuredDescription}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 sm:gap-3 w-full sm:w-auto">
+              <Link
+                to={`/watch/${encodeURIComponent(`${featured.id}-ep-1`)}?animeId=${featured.id}`}
+                className="flex-1 sm:flex-none justify-center bg-[#9333ea] hover:bg-[#7e22ce] text-white px-5 sm:px-7 py-3 rounded-xl font-black uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95 shadow-xl shadow-primary/30 text-xs sm:text-sm focus:ring-4 focus:ring-primary/50 outline-none"
+              >
+                <span className="material-symbols-outlined !text-lg" aria-hidden="true">play_arrow</span>
+                WATCH NOW
+              </Link>
               <Link
                 to={`/info/${featured.id}`}
-                className="bg-primary hover:bg-primary/90 text-white px-6 sm:px-9 py-3.5 sm:py-4 rounded-2xl font-black flex items-center gap-2.5 sm:gap-3 transition-all active:scale-95 shadow-xl text-xs sm:text-base focus:ring-4 focus:ring-primary/50 outline-none"
+                className="flex-1 sm:flex-none justify-center bg-black/55 hover:bg-white/10 border border-white/20 text-white px-5 sm:px-6 py-3 rounded-xl font-black uppercase tracking-wider flex items-center gap-2 backdrop-blur-md transition-all text-xs sm:text-sm focus:ring-4 focus:ring-white/20 outline-none"
               >
-                <span className="material-symbols-outlined !text-xl sm:!text-2xl">play_circle</span> WATCH NOW
+                <span className="material-symbols-outlined !text-lg" aria-hidden="true">info</span>
+                DETAILS
               </Link>
             </div>
+
+            {/* Mobile Carousel Indicator Dots */}
+            {slides.length > 1 && (
+              <div className="md:hidden flex items-center justify-center gap-1.5 mt-4">
+                {slides.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-label={`Show slide ${idx + 1}`}
+                    onClick={() => setHeroIndex(idx)}
+                    className={`h-1.5 rounded-full transition-all ${
+                      idx === heroIndex % slides.length ? 'w-6 bg-primary' : 'w-1.5 bg-white/30'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
           </div>
+
+          {/* Desktop Carousel Indicator Dots Bottom-Right */}
+          {slides.length > 1 && (
+            <div className="hidden md:flex items-center gap-1.5 absolute bottom-8 right-8 z-20">
+              {slides.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-label={`Show slide ${idx + 1}`}
+                  onClick={() => setHeroIndex(idx)}
+                  className={`h-1.5 rounded-full transition-all ${
+                    idx === heroIndex % slides.length ? 'w-7 bg-primary shadow-[0_0_10px_rgba(168,85,247,0.8)]' : 'w-2 bg-white/30 hover:bg-white/60'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </section>
       )}
 
       {/* Genre Filter */}
-      <section className={`px-4 sm:px-6 md:px-12 relative z-30 ${selectedGenre ? 'mt-6' : 'mt-[-22px] md:mt-[-30px] mb-8 md:mb-12'}`}>
+      <section className={`px-4 sm:px-6 md:px-10 relative z-30 ${selectedGenre ? 'mt-5' : 'mt-[-18px] md:mt-[-22px] mb-6 md:mb-8'}`}>
         <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-2">
           <button
             onClick={() => setSelectedGenre(null)}
@@ -231,57 +376,10 @@ const Home: React.FC<HomeProps> = () => {
         </div>
       </section>
 
-      <div className="px-4 sm:px-6 md:px-12 space-y-12 md:space-y-16 mt-6 md:mt-8">
-        {continueWatching.length > 0 && !selectedGenre && (
-          <section>
-            <h2 className="text-base sm:text-lg font-black tracking-tight uppercase mb-5 text-slate-400">Continue Watching</h2>
-            <div className="flex gap-4 md:gap-6 overflow-x-auto hide-scrollbar pb-4">
-              {continueWatching.map(anime => (
-                <Link
-                  key={anime.id}
-                  to={anime.lastEp ? `/watch/${encodeURIComponent(anime.lastEp.id)}?animeId=${anime.id}` : `/info/${anime.id}`}
-                  className="flex-none w-56 sm:w-64 md:w-72 group relative overflow-hidden rounded-2xl border border-white/5 bg-card-dark focus:ring-4 focus:ring-primary outline-none"
-                >
-                  <div className="aspect-video relative overflow-hidden">
-                    <img src={anime.image} alt="" className="w-full h-full object-cover opacity-70 group-hover:scale-110 transition-transform duration-700" loading="lazy" />
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="size-11 sm:size-12 rounded-full bg-primary/30 backdrop-blur-md border border-primary/50 flex items-center justify-center opacity-85 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                        <span className="material-symbols-outlined text-white !text-2xl">play_arrow</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="p-3 md:p-4">
-                    <h4 className="text-white font-black truncate text-xs md:text-sm">{typeof anime.title === 'string' ? anime.title : anime.title.english || anime.title.romaji}</h4>
-                    <div className="flex items-center justify-between gap-2 mt-1">
-                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest truncate">
-                        Episode {anime.lastEp?.number || '?'}
-                        {anime.lastPlayback && anime.lastPlayback.duration > 0 && (
-                          <> · {formatPlaybackTime(anime.lastPlayback.position)} / {formatPlaybackTime(anime.lastPlayback.duration)}</>
-                        )}
-                      </p>
-                      {anime.lastPlaybackFinished ? (
-                        <span className="text-[9px] font-black uppercase tracking-widest text-green-400 bg-green-500/10 border border-green-500/20 px-1.5 py-0.5 rounded shrink-0">
-                          Watched
-                        </span>
-                      ) : anime.lastPlayback && (
-                        <span className="text-[9px] font-black uppercase tracking-widest text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded shrink-0">
-                          Resume
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {anime.progressPercent != null && (
-                    <div className="absolute bottom-0 left-0 h-1 bg-primary transition-all duration-700" style={{ width: `${anime.progressPercent}%` }}></div>
-                  )}
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
-
+      <div className="px-4 sm:px-6 md:px-10 mt-4">
         {selectedGenre ? (
           <section>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tighter uppercase mb-6 sm:mb-10">More in {selectedGenre}</h2>
+            <h2 className="text-xl sm:text-2xl font-black tracking-tighter uppercase mb-6 sm:mb-8">More in {selectedGenre}</h2>
             {genreLoading ? (
               <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-t-2 border-primary"></div></div>
             ) : genreResults.length > 1 ? (
@@ -295,23 +393,93 @@ const Home: React.FC<HomeProps> = () => {
             )}
           </section>
         ) : (
-          <>
-            <section>
-              <h2 className="text-lg sm:text-xl md:text-2xl font-black tracking-tight uppercase mb-5 sm:mb-8">Trending Now</h2>
-              <div className="flex gap-4 sm:gap-6 md:gap-8 overflow-x-auto hide-scrollbar pb-6 sm:pb-8">
-                {trending.slice(featured ? 1 : 0, 15).map(anime => (
-                  <AnimeCard key={anime.id} anime={anime} layout="carousel" />
-                ))}
-              </div>
-            </section>
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] xl:grid-cols-[minmax(0,1fr)_340px] gap-6 xl:gap-8 items-start">
+            {/* Left Main Feeds */}
+            <div className="min-w-0 space-y-10 md:space-y-14">
+              {continueWatching.length > 0 && (
+                <section>
+                  <h2 className="text-base sm:text-lg font-black tracking-tight uppercase mb-4 text-slate-300 border-l-4 border-primary pl-3">
+                    Continue Watching
+                  </h2>
+                  <div className="flex gap-4 md:gap-5 overflow-x-auto hide-scrollbar pb-3">
+                    {continueWatching.map(anime => (
+                      <Link
+                        key={anime.id}
+                        to={anime.lastEp ? `/watch/${encodeURIComponent(anime.lastEp.id)}?animeId=${anime.id}` : `/info/${anime.id}`}
+                        className="flex-none w-56 sm:w-64 md:w-72 group relative overflow-hidden rounded-2xl border border-white/5 bg-card-dark focus:ring-4 focus:ring-primary outline-none"
+                      >
+                        <div className="aspect-video relative overflow-hidden">
+                          <img src={anime.image} alt="" className="w-full h-full object-cover opacity-70 group-hover:scale-110 transition-transform duration-700" loading="lazy" />
+                          <div className="absolute inset-0 flex items-center justify-center">
+                            <div className="size-11 sm:size-12 rounded-full bg-primary/30 backdrop-blur-md border border-primary/50 flex items-center justify-center opacity-85 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                              <span className="material-symbols-outlined text-white !text-2xl">play_arrow</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="p-3 md:p-4">
+                          <h4 className="text-white font-black truncate text-xs md:text-sm">{typeof anime.title === 'string' ? anime.title : anime.title.english || anime.title.romaji}</h4>
+                          <div className="flex items-center justify-between gap-2 mt-1">
+                            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest truncate">
+                              Episode {anime.lastEp?.number || '?'}
+                              {anime.lastPlayback && anime.lastPlayback.duration > 0 && (
+                                <> · {formatPlaybackTime(anime.lastPlayback.position)} / {formatPlaybackTime(anime.lastPlayback.duration)}</>
+                              )}
+                            </p>
+                            {anime.lastPlaybackFinished ? (
+                              <span className="text-[9px] font-black uppercase tracking-widest text-green-400 bg-green-500/10 border border-green-500/20 px-1.5 py-0.5 rounded shrink-0">
+                                Watched
+                              </span>
+                            ) : anime.lastPlayback && (
+                              <span className="text-[9px] font-black uppercase tracking-widest text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded shrink-0">
+                                Resume
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {anime.progressPercent != null && (
+                          <div className="absolute bottom-0 left-0 h-1 bg-primary transition-all duration-700" style={{ width: `${anime.progressPercent}%` }}></div>
+                        )}
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              )}
 
-            <section>
-              <h2 className="text-lg sm:text-xl md:text-2xl font-black tracking-tight uppercase mb-5 sm:mb-8">Latest Episodes</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 md:gap-6">
-                {recent.slice(0, 12).map(anime => (<AnimeCard key={anime.id} anime={anime} variant="horizontal" />))}
-              </div>
-            </section>
-          </>
+              <section>
+                <div className="flex items-center justify-between gap-2 mb-5">
+                  <h2 className="text-lg sm:text-xl font-black tracking-tight uppercase border-l-4 border-primary pl-3">
+                    Trending Now
+                  </h2>
+                  <Link
+                    to="/trending"
+                    className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-primary transition-colors"
+                  >
+                    <span>View All</span>
+                    <span className="material-symbols-outlined !text-sm" aria-hidden="true">chevron_right</span>
+                  </Link>
+                </div>
+                <div className="flex gap-4 sm:gap-5 overflow-x-auto hide-scrollbar pb-4">
+                  {trending.slice(1, 15).map(anime => (
+                    <AnimeCard key={anime.id} anime={anime} layout="carousel" />
+                  ))}
+                </div>
+              </section>
+
+              <section>
+                <h2 className="text-lg sm:text-xl font-black tracking-tight uppercase mb-5 border-l-4 border-primary pl-3">
+                  Latest Episodes
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-5">
+                  {recent.slice(0, 12).map(anime => (<AnimeCard key={anime.id} anime={anime} variant="horizontal" />))}
+                </div>
+              </section>
+            </div>
+
+            {/* Right Column on Laptop/Desktop, Stacked cleanly below Feeds on Mobile */}
+            <div className="min-w-0 lg:sticky lg:top-4">
+              <TopTrendingPanel trending={trending} popular={recent} />
+            </div>
+          </div>
         )}
       </div>
     </div>
