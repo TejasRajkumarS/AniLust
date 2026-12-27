@@ -1,5 +1,5 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
-import { HashRouter as Router, Routes, Route, Link } from 'react-router-dom';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
+import { HashRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Logo from './components/Logo';
 import SearchBar from './components/SearchBar';
@@ -35,6 +35,13 @@ export const Toast: React.FC<{ message: string; show: boolean; onClose: () => vo
 };
 
 const MainLayout: React.FC<{ children: React.ReactNode; showToast: (msg: string) => void }> = ({ children, showToast }) => {
+  const mainRef = useRef<HTMLElement>(null);
+  const { pathname, search } = useLocation();
+
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0, left: 0 });
+  }, [pathname, search]);
+
   return (
     <div className="flex flex-col h-[100dvh] overflow-hidden bg-background-dark">
       {/* Re:Anime-inspired Full-Width Top Navbar */}
@@ -77,7 +84,7 @@ const MainLayout: React.FC<{ children: React.ReactNode; showToast: (msg: string)
 
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         <Sidebar showToast={showToast} />
-        <main className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar min-w-0">
+        <main ref={mainRef} className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar min-w-0">
           {children}
         </main>
       </div>
