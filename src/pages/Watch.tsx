@@ -4,7 +4,6 @@ import DOMPurify from 'dompurify';
 import Hls from 'hls.js';
 import { anirakuService } from '../services/anirakuService';
 import { fetchSkipTimes, SkipTimes } from '../services/skipTimes';
-import { Anime, EpisodeServer, StreamData } from '../types';
 import { API_CONFIG, ANIRAKU_PROXY_BASE } from '../config/api';
 import { readJSON, writeJSON } from '../utils/storage';
 import { convertSubtitleToWebVTT, pickDefaultSubtitleIndex } from '../utils/subtitles';
@@ -20,6 +19,8 @@ import {
   SubtitleStyle,
 } from '../components/SubtitleOverlay';
 import { WatchShortcutsModal } from '../components/WatchShortcutsModal';
+import { SeriesRelationsSwitcher } from '../components/SeriesRelationsSwitcher';
+import { Anime, AnimeRelation, EpisodeServer, StreamData } from '../types';
 import {
   getProgress,
   saveProgress,
@@ -67,6 +68,8 @@ const Watch: React.FC = () => {
   const episodeNumber = Number.isFinite(parsedEpisode) ? parsedEpisode : 1;
 
   const [anime, setAnime] = useState<Anime | null>(null);
+  const [relations, setRelations] = useState<AnimeRelation[]>([]);
+  const [relationsLoading, setRelationsLoading] = useState(false);
   const [stream, setStream] = useState<StreamData | null>(null);
   const [servers, setServers] = useState<EpisodeServer[]>([]);
   const [activeProvider, setActiveProvider] = useState<string>('');
@@ -134,7 +137,7 @@ const Watch: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [loading]);
 
-  // Load anime info + episode list + existing watch history
+  // Load anime info + episode list + existing watch history + series relations
   useEffect(() => {
     if (!animeId) return;
     const history = readJSON<Record<string, string[]>>('anime_history', {});
@@ -144,6 +147,20 @@ const Watch: React.FC = () => {
         setAnime(info);
       })
       .catch(err => console.error('[Watch] Info failed:', err));
+
+    const controller = new AbortController();
+    setRelationsLoading(true);
+    setRelations([]);
+    anirakuService
+      .getRelationsWithTypes(animeId, controller.signal)
+      .then(items => {
+        if (!controller.signal.aborted) setRelations(items);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setRelationsLoading(false);
+      });
+    return () => controller.abort();
   }, [animeId]);
 
   // Keep inline episode range synced with the currently playing episode
@@ -1982,12 +1999,20 @@ const Watch: React.FC = () => {
           </div>
         </aside>
 
-        {/* Block 4: About Anime Summary Card */}
-        {anime && (
-          <section
-            aria-label="About Anime"
-            className="order-4 min-w-0 lg:col-start-1 lg:row-start-3 rounded-2xl border border-white/10 bg-[#0d0b14] p-4 sm:p-5 space-y-4"
-          >
+        {/* Block 4: Series & Relations Switcher + About Anime Summary Card */}
+        <div className="order-4 min-w-0 lg:col-start-1 lg:row-start-3 space-y-4">
+          <SeriesRelationsSwitcher
+            currentAnimeId={animeId}
+            relations={relations}
+            loading={relationsLoading}
+            linkMode="watch"
+          />
+
+          {anime && (
+            <section
+              aria-label="About Anime"
+              className="rounded-2xl border border-white/10 bg-[#0d0b14] p-4 sm:p-5 space-y-4"
+            >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base sm:text-lg font-black text-white tracking-tight">
                 About Anime
@@ -2068,11 +2093,12 @@ const Watch: React.FC = () => {
                       </span>
                     </span>
                   )}
+                  </div>
                 </div>
               </div>
-            </div>
-          </section>
-        )}
+            </section>
+          )}
+        </div>
       </div>
 
       <WatchShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />

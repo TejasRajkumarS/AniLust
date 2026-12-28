@@ -1,4 +1,4 @@
-import { Anime, SearchResult, SearchOptions, Episode, StreamData, EpisodeServer } from '../types';
+import { Anime, AnimeRelation, SearchResult, SearchOptions, Episode, StreamData, EpisodeServer } from '../types';
 import { API_CONFIG, BACKEND_URL, ANIRAKU_PROXY_BASE, ANILIST_GRAPHQL_URL, requireBackend } from '../config/api';
 import { normalizeSubtitleLang } from '../utils/subtitles';
 import { normalizeQuery, rankSearchResults } from '../utils/search';
@@ -466,19 +466,91 @@ export const anirakuService = {
     };
   },
 
-  // GET /api/v1/anime/{id}/relations (via backend proxy)
+  // Fetches anime relations preserving relationType (PREQUEL, SEQUEL, etc.).
+  // Prefers direct AniList GraphQL (fast, avoids backend cold starts) and
+  // falls back to the backend `/anime/{id}/relations` proxy if needed.
+  getRelationsWithTypes: async (id: string | number, signal?: AbortSignal): Promise<AnimeRelation[]> => {
+    const cacheKey = `aniraku-relations-v2-${id}`;
+    const cached = cache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+      return cached.data;
+    }
+
+    const normalizeEdges = (edges: any[]): AnimeRelation[] => {
+      const seen = new Set<string>();
+      const out: AnimeRelation[] = [];
+      for (const edge of edges) {
+        const node = edge?.node;
+        if (!node || !node.id) continue;
+        if (node.type && node.type !== 'ANIME') continue;
+        const key = String(node.id);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          relationType: String(edge?.relationType || 'OTHER').toUpperCase(),
+          anime: mapAnirakuSearchToAnime(node),
+        });
+      }
+      return out;
+    };
+
+    const query = `
+      query ($id: Int) {
+        Media(id: $id, type: ANIME) {
+          relations {
+            edges {
+              relationType(version: 2)
+              node {
+                id
+                idMal
+                type
+                format
+                status
+                episodes
+                averageScore
+                seasonYear
+                title { english romaji native }
+                coverImage { extraLarge large }
+                bannerImage
+              }
+            }
+          }
+        }
+      }
+    `;
+
+    try {
+      const numericId = typeof id === 'number' ? id : parseInt(String(id), 10);
+      if (Number.isFinite(numericId) && numericId > 0) {
+        const data = await anirakuService.queryAnilist(query, { id: numericId }, signal);
+        const edges = Array.isArray(data?.Media?.relations?.edges) ? data.Media.relations.edges : [];
+        const mapped = normalizeEdges(edges);
+        cache.set(cacheKey, { data: mapped, timestamp: Date.now() });
+        return mapped;
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') throw err;
+    }
+
+    if (!BACKEND_URL) return [];
+    const data = await fetchJson(`${API_CONFIG.aniraku}/anime/${id}/relations`, { signal });
+    const edges = Array.isArray(data?.edges)
+      ? data.edges
+      : Array.isArray(data?.media)
+        ? data.media.map((node: any) => ({ relationType: 'OTHER', node }))
+        : [];
+    const mapped = normalizeEdges(edges);
+    cache.set(cacheKey, { data: mapped, timestamp: Date.now() });
+    return mapped;
+  },
+
+  // GET /api/v1/anime/{id}/relations (via backend proxy or AniList)
   getRelations: async (id: string | number): Promise<SearchResult> => {
-    requireBackend('Related anime');
-    const data = await fetchJson(`${API_CONFIG.aniraku}/anime/${id}/relations`);
-    // Upstream returns a MediaConnection: { edges: [{ relationType, node }] }.
-    // Fall back to data.media for forward-compat with a plain media list.
-    const nodes = Array.isArray(data?.edges)
-      ? data.edges.map((e: any) => e?.node).filter(Boolean)
-      : Array.isArray(data?.media) ? data.media : [];
+    const relations = await anirakuService.getRelationsWithTypes(id);
     return {
       currentPage: 1,
       hasNextPage: false,
-      results: nodes.map(mapAnirakuSearchToAnime),
+      results: relations.map(r => r.anime),
     };
   },
 

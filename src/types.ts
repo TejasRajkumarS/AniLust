@@ -33,6 +33,11 @@ export interface Episode {
   isFiller?: boolean;
 }
 
+export interface AnimeRelation {
+  relationType: string;
+  anime: Anime;
+}
+
 export interface SearchResult {
   currentPage: number;
   hasNextPage: boolean;

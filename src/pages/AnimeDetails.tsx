@@ -3,7 +3,8 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { anirakuService } from '../services/anirakuService';
 import { BACKEND_URL } from '../config/api';
 import type { GroundingSource } from '../services/gemini';
-import { Anime } from '../types';
+import { Anime, AnimeRelation } from '../types';
+import { SeriesRelationsSwitcher } from '../components/SeriesRelationsSwitcher';
 import DOMPurify from 'dompurify';
 import { readJSON, writeJSON } from '../utils/storage';
 
@@ -59,6 +60,8 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [anime, setAnime] = useState<Anime | null>(null);
+  const [relations, setRelations] = useState<AnimeRelation[]>([]);
+  const [relationsLoading, setRelationsLoading] = useState(false);
   const [aiInsight, setAiInsight] = useState<{ hook: string, similar: string[] } | null>(null);
   const [aiSources, setAiSources] = useState<GroundingSource[]>([]);
   const [loading, setLoading] = useState(true);
@@ -171,6 +174,21 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
     setEpRangeIndex(0);
     setShowTrailer(false);
     fetchInfo();
+
+    if (!id) return;
+    const controller = new AbortController();
+    setRelations([]);
+    setRelationsLoading(true);
+    anirakuService
+      .getRelationsWithTypes(id, controller.signal)
+      .then(items => {
+        if (!controller.signal.aborted) setRelations(items);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setRelationsLoading(false);
+      });
+    return () => controller.abort();
   }, [id]);
 
   const trailerId = anime?.trailer?.id?.trim() || '';
@@ -548,6 +566,13 @@ const AnimeDetails: React.FC<{ showToast: (msg: string) => void }> = ({ showToas
             <h2 className="text-2xl sm:text-3xl font-black text-white mb-4 sm:mb-6">Synopsis</h2>
             <div className="text-slate-300 text-base sm:text-lg leading-relaxed prose prose-invert max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(anime.description || '') }}></div>
           </section>
+
+          <SeriesRelationsSwitcher
+            currentAnimeId={anime.id}
+            relations={relations}
+            loading={relationsLoading}
+            linkMode="info"
+          />
 
           <section>
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4 mb-6 sm:mb-8">
