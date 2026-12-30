@@ -225,8 +225,11 @@ function mapStreamSources(rawSources: AnirakuStreamSource[] | undefined, headers
   const toPlayableUrl = (rawUrl: string): string => {
     const resolved = resolveAnirakuMediaUrl(rawUrl);
     if (!resolved) return '';
+    // Aniraku's tokenized proxy URLs reject cross-origin browser requests
+    // unless they carry Aniraku's own Origin/Referer, which only our backend
+    // can attach. Route them through it whenever a backend is configured.
     if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) {
-      return resolved;
+      return BACKEND_URL ? anirakuService.buildProxyUrl(resolved) : resolved;
     }
     return hasCustomHeaders ? anirakuService.buildProxyUrl(resolved, headers) : resolved;
   };

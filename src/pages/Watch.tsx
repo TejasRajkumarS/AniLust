@@ -438,22 +438,22 @@ const Watch: React.FC = () => {
     };
   }, [stream]);
 
-  // Caption files 403 without the Referer header the stream provider sets, and
-  // browsers cannot attach it to a cross-origin <track> request. Route external
-  // caption URLs through a proxy that forwards the stream's headers upstream —
-  // ours when a backend is configured, otherwise Aniraku's own public proxy.
-  // URLs already pointing to Aniraku's proxy already answer with CORS *.
+  // Caption files 403 without special headers: external CDNs want the
+  // stream provider's Referer, while Aniraku's own token proxy requires its
+  // Origin/Referer. Browsers cannot attach those to a cross-origin <track>
+  // request, so route captions through our backend when configured. In direct
+  // mode keep Aniraku proxy URLs as-is and use Aniraku's public proxy for
+  // external caption URLs.
   const subtitleUrl = useCallback((raw: string): string => {
     const resolved = raw.startsWith('/') ? new URL(raw, ANIRAKU_PROXY_BASE).toString() : raw;
-    if (resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`)) {
-      return resolved;
-    }
+    const isAnirakuProxy = resolved.startsWith(`${ANIRAKU_PROXY_BASE}/api/v1/proxy`);
     const params = new URLSearchParams({ url: resolved });
-    if (stream?.headers && Object.keys(stream.headers).length > 0) {
+    if (!isAnirakuProxy && stream?.headers && Object.keys(stream.headers).length > 0) {
       params.set('headers', JSON.stringify(stream.headers));
     }
     try {
       if (API_CONFIG.aniraku) return `${API_CONFIG.aniraku}/proxy?${params.toString()}`;
+      if (isAnirakuProxy) return resolved;
       return `${ANIRAKU_PROXY_BASE}/api/v1/proxy?${params.toString()}`;
     } catch {
       return resolved;

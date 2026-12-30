@@ -579,24 +579,88 @@ function isFiniteNumber(value) {
 
 // The Aniraku API sits behind Cloudflare, which blocks requests without a
 // browser-like User-Agent (it answers with an HTML challenge page and the
-// JSON parse fails). Always send these headers and validate the response.
+// JSON parse fails). It also gates API access on the caller looking like its
+// own web client: requests without an Aniraku Origin/Referer are answered
+// with 403 "requires an active Aniraku Monthly sponsorship". Always send
+// these headers and validate the response.
 const ANIRAKU_FETCH_HEADERS = {
   'Accept': 'application/json',
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  'Origin': 'https://www.aniraku.tech',
+  'Referer': 'https://www.aniraku.tech/',
 };
 
 async function fetchAniraku(url, options = {}) {
+  // Compose caller cancellation with the upstream timeout. Keep the timeout
+  // active until the response body is consumed, since fetch resolves at
+  // headers. Node's response.body is a web ReadableStream (no EventEmitter
+  // helpers), so wrap it to observe close/error/cancel and clean up then.
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), ANIRAKU_TIMEOUT_MS);
+  const callerSignal = options.signal;
+  const abortFromCaller = () => controller.abort(callerSignal?.reason);
+  if (callerSignal?.aborted) abortFromCaller();
+  else callerSignal?.addEventListener('abort', abortFromCaller, { once: true });
+
+  const cleanup = () => {
+    clearTimeout(timeoutId);
+    callerSignal?.removeEventListener('abort', abortFromCaller);
+  };
+
+  let response;
   try {
-    return await fetch(url, {
+    response = await fetch(url, {
       ...options,
       headers: { ...ANIRAKU_FETCH_HEADERS, ...(options.headers || {}) },
       signal: controller.signal,
     });
-  } finally {
-    clearTimeout(timeoutId);
+  } catch (err) {
+    cleanup();
+    throw err;
   }
+
+  if (!response.body) {
+    cleanup();
+    return response;
+  }
+
+  const reader = response.body.getReader();
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    cleanup();
+  };
+  const body = new ReadableStream({
+    async pull(streamController) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          finish();
+          streamController.close();
+        } else {
+          streamController.enqueue(value);
+        }
+      } catch (err) {
+        finish();
+        streamController.error(err);
+      }
+    },
+    async cancel(reason) {
+      finish();
+      try {
+        await reader.cancel(reason);
+      } catch {
+        // Ignore upstream cancel errors.
+      }
+    },
+  });
+
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 
 // Proxy: POST /api/v1/stream
@@ -766,10 +830,41 @@ function parseProxyHeaders(raw) {
   }
 }
 
+const ANIRAKU_ORIGIN = new URL(ANIRAKU_BASE).origin;
+
+// Aniraku's media proxy rejects browser requests that don't carry its own
+// Origin/Referer, so HLS playlists fetched through our backend still contain
+// absolute `https://api.aniraku.tech/...` URIs that the browser cannot load
+// directly. Rewrite those URIs (segment/variant lines and URI="" attributes
+// for audio renditions, keys, init maps) to go back through this endpoint.
+function rewritePlaylist(body, baseUrl) {
+  const rewriteUri = (rawUri) => {
+    try {
+      const resolved = new URL(rawUri, baseUrl);
+      if (resolved.origin !== ANIRAKU_ORIGIN) return rawUri;
+      return `/api/aniraku/proxy?url=${encodeURIComponent(resolved.toString())}`;
+    } catch {
+      return rawUri;
+    }
+  };
+
+  return body
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+      if (trimmed.startsWith('#')) {
+        return line.replace(/URI="([^"]*)"/g, (match, uri) => `URI="${rewriteUri(uri)}"`);
+      }
+      return rewriteUri(trimmed);
+    })
+    .join('\n');
+}
+
 // Proxy: GET /api/v1/proxy
 // Streams upstream media (HLS playlists, .ts segments, WebVTT captions) back
-// to the browser. The upstream response is NOT JSON, so the body is piped
-// through verbatim with the upstream Content-Type instead of being parsed.
+// to the browser. Playlists are rewritten so their child URIs stay on this
+// proxy; everything else is piped through verbatim with the upstream headers.
 app.get('/api/aniraku/proxy', async (req, res) => {
   try {
     const { url, headers } = req.query;
@@ -787,15 +882,46 @@ app.get('/api/aniraku/proxy', async (req, res) => {
       return res.status(400).json({ error: 'Invalid "headers" parameter. Expected a JSON object with Referer/Origin/User-Agent string values.' });
     }
 
-    const upstreamQuery = new URLSearchParams({ url: target.toString() });
-    if (parsedHeaders.value) upstreamQuery.set('headers', JSON.stringify(parsedHeaders.value));
+    // Aniraku's current stream/subtitle URLs are already tokenized proxy URLs
+    // (`/api/v1/proxy?k=...&st=...`). Their tokens only resolve on Aniraku's
+    // own /api/v1/proxy endpoint; wrapping them in `?url=` makes upstream
+    // attempt a recursive fetch and fail. Forward the token params directly.
+    let upstreamQuery;
+    if (target.origin === ANIRAKU_ORIGIN && target.pathname === '/api/v1/proxy' && target.searchParams.get('k')) {
+      upstreamQuery = new URLSearchParams({ k: target.searchParams.get('k') });
+      const st = target.searchParams.get('st');
+      if (st !== null) upstreamQuery.set('st', st);
+    } else {
+      upstreamQuery = new URLSearchParams({ url: target.toString() });
+      if (parsedHeaders.value) upstreamQuery.set('headers', JSON.stringify(parsedHeaders.value));
+    }
 
-    const response = await fetchAniraku(`${ANIRAKU_BASE}/api/v1/proxy?${upstreamQuery.toString()}`);
+    const upstreamHeaders = {};
+    if (req.headers.range) upstreamHeaders.Range = req.headers.range;
+    const response = await fetchAniraku(`${ANIRAKU_BASE}/api/v1/proxy?${upstreamQuery.toString()}`, {
+      headers: upstreamHeaders,
+    });
+
     res.status(response.status);
-    const contentType = response.headers.get('content-type');
+    const contentType = response.headers.get('content-type') || '';
     if (contentType) res.setHeader('Content-Type', contentType);
     const cacheControl = response.headers.get('cache-control');
     if (cacheControl) res.setHeader('Cache-Control', cacheControl);
+    const acceptRanges = response.headers.get('accept-ranges');
+    if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+    const contentRange = response.headers.get('content-range');
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+
+    if (/mpegurl/i.test(contentType) && response.body) {
+      const playlist = await response.text();
+      const rewritten = Buffer.from(rewritePlaylist(playlist, target.toString()), 'utf8');
+      res.setHeader('Content-Length', String(rewritten.length));
+      res.end(rewritten);
+      return;
+    }
+
+    const contentLength = response.headers.get('content-length');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
 
     if (!response.body) {
       res.end();
